@@ -17,3 +17,49 @@ online=false;c.offline();assert.equal(c.socket,undefined);assert.equal(queue.siz
 online=true;c.online();assert.equal(wires.length,5);
 c.stop();assert.equal(queue.size,0);assert.equal(c.socket,undefined);
 console.log('Foreground resume, hidden pause, stale open socket, auth denial, offline recovery passed.');
+
+import { mountKeyboard } from "./public/connection.mjs";
+class Element {
+  children = [];
+  dataset = {};
+  style = {setProperty(){}};
+  classList = {add(){}};
+  attributes = {};
+  listeners = {};
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  get childElementCount() { return this.children.length; }
+  setAttribute(key, value) { this.attributes[key] = value; }
+  addEventListener(type, callback) { this.listeners[type] = callback; }
+  matches() { return false; }
+  click() { this.listeners.click(); }
+}
+const oldDocument = globalThis.document;
+globalThis.document = {createElement: () => new Element(), createElementNS: () => new Element()};
+try {
+  const root = new Element();
+  const input = [];
+  mountKeyboard(root, key => input.push(key)).setReady(true);
+  const [back,,mobile] = root.children;
+  const [letters,numbers,arrows] = mobile.children;
+  const pressArrows = () => arrows.children[0].children.forEach(button => button.click());
+  const expected = ["\x1b[D","\x1b[A","\x1b[B","\x1b[C"];
+  pressArrows();
+  assert.deepEqual(input.splice(0), expected);
+  letters.children[3].children[0].click();
+  assert.equal(root.dataset.layer,"numbers");
+  const symbols = numbers.children[1].children;
+  assert.equal(symbols.map(button => button.children[0].textContent).join(""), '-/:;()$&@"');
+  symbols.forEach(button => button.click());
+  assert.equal(input.splice(0).join(""), '-/:;()$&@"');
+  pressArrows();
+  assert.deepEqual(input.splice(0), expected);
+  numbers.children[3].children[1].click();
+  assert.equal(root.dataset.layer,"console");
+  back.click();
+  assert.equal(root.dataset.layer,"letters");
+} finally {
+  if (oldDocument === undefined) delete globalThis.document;
+  else globalThis.document = oldDocument;
+}
+console.log("Phone keyboard symbols and arrows passed.");
