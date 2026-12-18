@@ -151,6 +151,7 @@ try{
     const search = document.getElementById("query");
     return {
       canvas: bg("html"), body: bg("body"), masthead: bg(".bar"),
+      brand: [".bar .wordmark",".bar .brand-sub",".bar .wordmark span"].map(selector => getComputedStyle(document.querySelector(selector)).color),
       scheme: getComputedStyle(document.documentElement).colorScheme,
       chrome: document.querySelector('meta[name="theme-color"]').content,
       field: getComputedStyle(search).backgroundColor,
@@ -163,6 +164,7 @@ try{
   assert.equal(light.body,light.canvas);
   assert.equal(light.masthead,light.canvas);
   assert.equal(light.chrome,"#ffffff");
+  assert.deepEqual(light.brand,["rgb(21, 24, 32)","rgb(21, 24, 32)","rgb(36, 73, 232)"]);
   const choose = async theme => {
     await run(`(() => {const s=document.getElementById("setting-theme");s.value=${JSON.stringify(theme)};s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
   };
@@ -170,7 +172,7 @@ try{
   await run("document.getElementById('query').focus()");
   const dark = await readShell();
   assert.deepEqual(dark,{
-    canvas:"rgb(24, 26, 31)",body:"rgb(24, 26, 31)",masthead:"rgb(24, 26, 31)",scheme:"dark",chrome:"#181a1f",
+    canvas:"rgb(24, 26, 31)",body:"rgb(24, 26, 31)",masthead:"rgb(24, 26, 31)",brand:["rgb(237, 241, 250)","rgb(237, 241, 250)","rgb(165, 184, 255)"],scheme:"dark",chrome:"#181a1f",
     field:"rgba(0, 0, 0, 0)",placeholder:"rgb(176, 185, 200)",focus:"solid"
   });
   const luminance = rgb => rgb.map(value => {
@@ -178,6 +180,13 @@ try{
   }).reduce((sum,value,i)=>sum+value*[.2126,.7152,.0722][i],0);
   const contrast=(luminance(dark.placeholder.match(/\d+/g).map(Number))+.05)/(luminance([52,56,66])+.05);
   assert(contrast>=4.5);
+  const rgb = color => color.match(/\d+/g).map(Number);
+  const contrastRatio = (a,b) => (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  for (const shell of [light,dark]) {
+    const ratios = shell.brand.map(ink => contrastRatio(luminance(rgb(ink)),luminance(rgb(shell.masthead))));
+    assert(ratios.every(value=>value>=4.5));
+    console.log(shell.scheme+" masthead: SO, OSHER.CC, accent dot contrast ratios",ratios.map(n=>n.toFixed(2)).join(", "));
+  }
   console.log("Dark shell and browser theme hint match; search placeholder contrast ≥",contrast.toFixed(2)+":1");
   await choose("light");
   assert.equal((await readShell()).chrome,"#ffffff");
