@@ -588,10 +588,21 @@ const keyboard = mountKeyboard(keys, data => send("0", data), {
   copy: copyFromTerminal,
   paste: readClipboard,
 });
-let clearOnFrame = true;
+let clearOnFrame = true, reloadForAccess = false;
+const reconnectButton = id("reconnect");
 const connection = resilientConnection({
   visible: () => !document.hidden, online: () => navigator.onLine,
-  status(text, ready) { id("state").textContent = ready ? "Live" : text; id("state").dataset.ready = String(ready); id("state").dataset.offline = String(text === "Offline"); keyboard.setReady(ready); pasteButton.disabled = !ready; },
+  status(text, ready, reload = false) {
+    id("state").textContent = ready ? "Live" : text;
+    id("state").dataset.ready = String(ready);
+    id("state").dataset.offline = String(text === "Offline");
+    keyboard.setReady(ready);
+    pasteButton.disabled = !ready;
+    reloadForAccess = reload;
+    const label = reload ? "Reload page to reconnect to terminal" : "Reconnect terminal";
+    reconnectButton.title = label;
+    reconnectButton.setAttribute("aria-label", label);
+  },
   restored(socket) {
     clearOnFrame = true;
     fit.fit();
@@ -606,9 +617,9 @@ const connection = resilientConnection({
     socket.addEventListener("open", callbacks.opened);
     socket.addEventListener("close", event => callbacks.closed(event.code));
     socket.addEventListener("message", event => {
-      if (connection.socket !== socket || !(event.data instanceof ArrayBuffer)) return;
+      if (!(event.data instanceof ArrayBuffer)) return;
       const frame = new Uint8Array(event.data);
-      if (frame[0] !== 48) return; // Only ttyd output; never render server HTML.
+      if (frame.length < 2 || frame[0] !== 48 || !callbacks.received()) return; // Only actual ttyd output; never render server HTML.
       if (clearOnFrame) { terminal.reset(); clearOnFrame = false; }
       terminal.write(frame.subarray(1));
     });
@@ -630,7 +641,10 @@ function changeFont(amount) { setFontSize(terminal.options.fontSize + amount); }
 id("up").addEventListener("click", () => changeFont(1));
 id("down").addEventListener("click", () => changeFont(-1));
 id("find").addEventListener("submit", event => { event.preventDefault(); if(id("query").value) search.findNext(id("query").value,{regex:false}); });
-id("reconnect").addEventListener("click", () => connection.manual());
+reconnectButton.addEventListener("click", () => {
+  if (reloadForAccess) location.reload();
+  else connection.manual();
+});
 document.addEventListener("visibilitychange", () => document.hidden ? connection.background() : connection.foreground());
 window.addEventListener("pagehide", () => connection.background());
 window.addEventListener("pageshow", () => connection.foreground());
