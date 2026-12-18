@@ -23,3 +23,6 @@ jobs:
       - run: npm test
       - run: node --check public/connection.mjs && node --check public/terminal.mjs && node --check gateway.mjs
       - run: sh scripts/test-attach-session.sh
+
+      - run: command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y tmux)
+      - run: node workspace-tabs.test.mjs --tmux
