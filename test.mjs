@@ -42,13 +42,13 @@ try {
   const input = [];
   mountKeyboard(root, key => input.push(key)).setReady(true);
   const [back,,mobile] = root.children;
-  const [arrows,letters,numbers] = mobile.children;
+  const [arrows,letters,hebrew,numbers] = mobile.children;
   assert.equal(arrows.className,"mobile-navigation");
   const pressArrows = () => arrows.children[0].children.forEach(button => button.click());
   const expected = ["\x1b[D","\x1b[A","\x1b[B","\x1b[C"];
   pressArrows();
   assert.deepEqual(input.splice(0), expected);
-  letters.children[3].children[0].click();
+  letters.children[3].children[1].click();
   assert.equal(root.dataset.layer,"numbers");
   const symbols = numbers.children[1].children;
   assert.equal(symbols.map(button => button.children[0].textContent).join(""), '-/:;()$&@"');
@@ -56,10 +56,18 @@ try {
   assert.equal(input.splice(0).join(""), '-/:;()$&@"');
   pressArrows();
   assert.deepEqual(input.splice(0), expected);
-  numbers.children[3].children[1].click();
+  numbers.children[3].children[2].click();
   assert.equal(root.dataset.layer,"console");
   back.click();
   assert.equal(root.dataset.layer,"letters");
+  letters.children[3].children[0].click();
+  assert.equal(root.dataset.language,"he");
+  const hebrewRow = hebrew.children[1].children;
+  assert.equal(hebrewRow.map(button=>button.children[0].textContent).join(""),"שדגכעיחלךף");
+  hebrewRow[0].click();
+  assert.equal(input.pop(),"ש");
+  hebrew.children[3].children[0].click();
+  assert.equal(root.dataset.language,"en");
 } finally {
   if (oldDocument === undefined) delete globalThis.document;
   else globalThis.document = oldDocument;
