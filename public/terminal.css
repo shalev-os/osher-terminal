@@ -22,7 +22,8 @@ button,input{font:inherit;color:inherit;border:1px solid var(--control);backgrou
 .tools button,.tools input{min-height:28px;padding-block:.1rem}@media(max-width:480px){.tools button,.tools input{min-height:26px}}
 /* Keep the notch, toolbar-facing edges and the terminal the same white in iPhone Safari. */
 @media(max-width:760px){
-  :root,body{background:#fff;-webkit-text-size-adjust:100%}
+  :root{--base:#fff}
+  body{background:var(--base);-webkit-text-size-adjust:100%}
   .bar{margin-inline:calc(-1 * max(.65rem,env(safe-area-inset-left))) calc(-1 * max(.65rem,env(safe-area-inset-right)))}
   #keys{background:linear-gradient(155deg,#fff,#eef3ffc9);border-color:#c8d1e3}
   .tools button{background:linear-gradient(155deg,#fff,#edf2fcda);box-shadow:inset 0 1px 0 #fff}
@@ -545,6 +546,7 @@ main {
   border-color:var(--line);
   box-shadow:var(--glass-edge);
 }
+:root[data-theme="dark"] .bar {background:var(--base);box-shadow:none}
 :root[data-theme="dark"] .brand-sub {border-color:var(--line)}
 :root[data-theme="dark"] .terminal-window {background:#15171b;border-color:var(--line)}
 :root[data-theme="dark"] .terminal-window #screen {background:#15171b}
@@ -571,7 +573,8 @@ main {
 :root[data-theme="dark"] .tools .tool-cluster :is(button,button.icon-action) {background:transparent;box-shadow:none}
 :root[data-theme="dark"] #copy-button[data-copied="true"] {color:var(--green)}
 :root[data-theme="dark"] .tools .tool-find + .tool-cluster {border-color:var(--line)}
-:root[data-theme="dark"] :is(.tools #find svg,.tools input::placeholder){color:var(--muted)}
+:root[data-theme="dark"] .tools #find svg,
+:root[data-theme="dark"] .tools input[type="search"]::placeholder {color:var(--muted);opacity:1}
 :root[data-theme="dark"] .tools input[type="search"] {caret-color:var(--ink)}
 :root[data-theme="dark"] :is(.tools button,#keys .key-row button):is(:active,[aria-pressed="true"]) {
   background:var(--selected);
