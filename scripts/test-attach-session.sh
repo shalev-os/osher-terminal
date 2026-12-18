@@ -9,17 +9,17 @@ cat > "$tmp/bin/tmux" <<'STUB'
 printf '%s\n' "$@"
 STUB
 chmod 700 "$tmp/bin/tmux"
-out=$(HOME="$tmp/user" PATH="$tmp/bin:$PATH" sh scripts/attach-session.sh)
-printf '%s\n' "$out" | grep -x new-session
-printf '%s\n' "$out" | grep -x -- -A
-printf '%s\n' "$out" | grep -x osher-web
-printf '%s\n' "$out" | grep -x /bin/bash
-if [ -x /usr/bin/zsh ]; then
-  : > "$tmp/user/.config/osher-web-zsh/.zshrc"
-  out=$(HOME="$tmp/user" PATH="$tmp/bin:$PATH" sh scripts/attach-session.sh)
-  printf '%s\n' "$out" | grep -x /usr/bin/zsh
-  printf '%s\n' "$out" | grep -x "ZDOTDIR=$tmp/user/.config/osher-web-zsh"
-fi
+# An archived profile and old login-shell environment must not affect new sessions.
+: > "$tmp/user/.config/osher-web-zsh/.zshrc"
+check_argv() {
+  expected=$(printf '%s\n' new-session -A -s "$1" -n Terminal -c "$tmp/user" /bin/bash -i)
+  actual=$(HOME="$tmp/user" PATH="$tmp/bin:$PATH" OSHER_TERMINAL_SESSION="$2" \
+    SHELL=/usr/bin/zsh ZDOTDIR="$tmp/user/.config/osher-web-zsh" sh scripts/attach-session.sh)
+  [ "$actual" = "$expected" ]
+}
+check_argv osher-web ''
+check_argv test_session-2 test_session-2
 if OSHER_TERMINAL_SESSION='x;bad' sh scripts/attach-session.sh >/dev/null 2>&1; then exit 1; fi
+if OSHER_TERMINAL_SESSION="$(printf '%065d' 0)" sh scripts/attach-session.sh >/dev/null 2>&1; then exit 1; fi
 if sh scripts/attach-session.sh bad >/dev/null 2>&1; then exit 1; fi
-echo "Create-or-attach argv, profile selection and invalid argument rejection passed."
+echo "Exact create-or-attach argv, Bash-only first shell and invalid argument rejection passed."
