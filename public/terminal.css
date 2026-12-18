@@ -441,6 +441,9 @@ main {
   min-inline-size:0;
 }
 .tools > button{flex:0 0 auto}
+@media(max-width:480px){
+  .tools > #find{flex-basis:8rem;max-inline-size:8rem}
+}
 @media(max-width:320px){
   .tools > #find{flex-basis:6rem}
 }
