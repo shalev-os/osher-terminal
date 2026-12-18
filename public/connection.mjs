@@ -79,6 +79,21 @@ const keyboardRows = [
     key("Space"," ",4.55), modifier("Command","cmd",1.25), modifier("Alt","alt",1),
     key("←","\x1b[D"), key("↑","\x1b[A"), key("↓","\x1b[B"), key("→","\x1b[C")],
 ];
+const layer = (label, target, weight) => ({label, layer:target, weight});
+const mobileRows = {
+  letters:[
+    pairRow("qwertyuiop","QWERTYUIOP"),
+    pairRow("asdfghjkl","ASDFGHJKL"),
+    [modifier("⇧ Shift","shift",1.4), ...pairRow("zxcvbnm","ZXCVBNM"), key("⌫","\x7f",1.4)],
+    [layer("123","numbers",1.45), layer("⌘","console",1.15), key("Space"," ",4.6), key("Enter","\r",1.7)],
+  ],
+  numbers:[
+    pairRow("1234567890","1234567890"),
+    pairRow('-/:;()const fnCodes@"','-/:;()const fnCodes@"'),
+    [...pairRow(".,?!'","<>?~'"), key("⌫","\x7f",1.5)],
+    [layer("ABC","letters",1.45), layer("⌘","console",1.15), key("Space"," ",4.6),key("Enter","\r",1.7)],
+  ],
+};
 const fnCodes = {"←":"\x1b[H","→":"\x1b[F","↑":"\x1b[5~","↓":"\x1b[6~","⌫":"\x1b[3~",Enter:"\x1b[2~"};
 export function terminalKeyBytes(item, mods) {
   if (item.bytes !== undefined) {
@@ -111,9 +126,19 @@ export function mountKeyboard(root, send, shortcuts={}) {
       else if (item.shifted) legend.textContent = (/^[a-z]$/.test(item.label) ? mods.shift !== mods.caps : mods.shift) ? item.shifted : item.label;
     }
   }
-  keyboardRows.forEach((items,index) => {
+  root.dataset.layer = "letters";
+  const desktop = document.createElement("div"), mobile = document.createElement("div");
+  desktop.className = "desktop-keys"; mobile.className = "mobile-keys";
+  const showLayer = (target, focus) => {
+    mods.shift=mods.ctrl=mods.alt=mods.fn=mods.cmd=false;
+    root.dataset.layer = target;
+    paint();
+    if (focus) root.querySelector(target === "console" ? ".console-back" : ".mobile-" + target + " .layer-key")?.focus({preventScroll:true});
+  };
+  function mountRows(rows, group) {
+    rows.forEach((items,index) => {
     const row = document.createElement("div");
-    row.className = "key-row" + (index === 0 ? " utilities" : "");
+    row.className = "key-row" + (group === desktop && index === 0 ? " utilities" : "");
     const arrows = document.createElement("div");
     arrows.className = "arrow-cluster";
     for (const item of items) {
@@ -139,6 +164,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       }
       button.append(legend);
       if (/^[a-z]$/.test(item.label) && item.shifted) button.classList.add("letter-key");
+      if (item.layer) { button.classList.add("layer-key"); if (item.layer === "console") button.setAttribute("aria-label","Console keys"); }
       if (face) { button.setAttribute("aria-label",face[1]); button.title=face[1]; button.classList.add("symbol-key"); }
       button.style.setProperty("--weight",item.weight);
       if (item.mod) button.dataset.mod = item.mod;
@@ -149,6 +175,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       else if (item.label === "←") button.setAttribute("aria-label","Left");
       else if (item.label === "→") button.setAttribute("aria-label","Right");
       button.addEventListener("click",() => {
+        if (item.layer) { showLayer(item.layer, button.matches(":focus-visible")); return; }
         if (item.mod) mods[item.mod] = !mods[item.mod];
         else {
           if (mods.fn && fnCodes[item.label]) send(fnCodes[item.label]);
@@ -160,12 +187,25 @@ export function mountKeyboard(root, send, shortcuts={}) {
         paint();
       });
       tracked.push([item,button,legend]);
-      if (index===5 && /^[←↑↓→]$/.test(item.label)) arrows.append(button);
+      if (group === desktop && index===5 && /^[←↑↓→]$/.test(item.label)) arrows.append(button);
       else row.append(button);
     }
     if (arrows.childElementCount) row.append(arrows);
-    root.append(row);
-  });
+    group.append(row);
+    });
+  }
+  const back = document.createElement("button");
+  back.type = "button"; back.className = "console-back"; back.textContent = "ABC";
+  back.setAttribute("aria-label","Back to letters");
+  back.addEventListener("click",() => showLayer("letters",back.matches(":focus-visible")));
+  mountRows(keyboardRows,desktop);
+  for (const [name, rows] of Object.entries(mobileRows)) {
+    const group = document.createElement("div");
+    group.className = "mobile-" + name;
+    mountRows(rows,group);
+    mobile.append(group);
+  }
+  root.append(back,desktop,mobile);
   paint();
   return {setReady(ready){for (const [,button] of tracked) button.disabled = !ready;}};
 }

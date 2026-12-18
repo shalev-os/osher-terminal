@@ -211,3 +211,54 @@ main{
 #paste-dialog label,#paste-note{font-size:.82rem}
 #paste-value{display:block;width:100%;margin:.4rem 0;padding:.45rem;border:1px solid #a0a0a7;border-radius:.45rem;font:16px ui-monospace,monospace}
 .paste-actions{display:flex;justify-content:flex-end;gap:.4rem}
+
+/* Full-height touch keys on phone; retain all desktop/console shortcuts. */
+#keys .desktop-keys,#keys .mobile-letters,#keys .mobile-numbers{display:grid;gap:inherit;min-width:0}
+#keys .mobile-keys,#keys .console-back{display:none}
+@media(max-width:600px){
+  main{grid-template-rows:auto auto minmax(4.5rem,1fr) auto}
+  #keys{--touch-height:clamp(41px,6.35dvh,53px);padding:5px 4px 7px;gap:6px}
+  #keys .desktop-keys,#keys .mobile-letters,#keys .mobile-numbers{display:none}
+  #keys .mobile-keys{display:grid;gap:inherit}
+  #keys[data-layer="letters"] .mobile-letters,#keys[data-layer="numbers"] .mobile-numbers,#keys[data-layer="console"] .desktop-keys{display:grid}
+  #keys[data-layer="console"] .mobile-keys{display:none}
+  #keys[data-layer="console"] .console-back{display:block;justify-self:start;min-height:36px}
+  #keys .mobile-keys .key-row{--key-gap:4px}
+  #keys .mobile-letters .key-row:nth-child(2){padding-inline:clamp(7px,4vw,24px)}
+  #keys .mobile-keys .key-row:nth-child(4){padding:0}
+  #keys .mobile-keys .key-row button{min-height:var(--touch-height);border-radius:8px}
+  #keys .mobile-keys .key-row .key-legend{font:450 clamp(19px,5.8vw,25px)/1 -apple-system,system-ui,sans-serif}
+  #keys .mobile-keys .key-row .layer-key .key-legend{font-size:16px;font-weight:550}
+  #keys .desktop-keys .key-row button{min-height:28px}
+  #keys .desktop-keys .key-row .arrow-cluster button{min-height:0}
+  #keys .desktop-keys .arrow-cluster{height:28px}
+}
+@media(max-width:600px) and (max-height:530px){
+  #keys{--touch-height:35px;gap:3px}
+  main{min-height:0}
+}
+
+/* Match the shell, toolbar and keyboard glass without washing out terminal text. */
+main {
+  --glass-surface:linear-gradient(152deg,rgba(255,255,255,.84),rgba(201,201,208,.34));
+  --glass-edge:inset 0 1px 0 rgba(255,255,255,.90),0 2px 9px rgba(22,22,27,.08);
+}
+.bar,.tools,.terminal-window-bar,#keys,#paste-dialog {
+  background:var(--glass-surface);
+  -webkit-backdrop-filter:blur(14px) saturate(1.12);
+  backdrop-filter:blur(14px) saturate(1.12);
+  box-shadow:var(--glass-edge);
+}
+.bar{border-bottom-color:var(--glass-rim)}
+.terminal-window{box-shadow:var(--glass-edge)}
+#paste-dialog .paste-actions button,#paste-value,#keys .console-back {
+  background:var(--glass-fill);border-color:var(--glass-rim);color:var(--glass-ink);box-shadow:var(--glass-depth)
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+  .bar,.tools,.terminal-window-bar,#keys,#paste-dialog {background:#ededf0;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+  #paste-dialog .paste-actions button,#paste-value,#keys .console-back {background:#dedee3;border-color:#76767f;box-shadow:none}
+}
+
+/* Reserve no space when the keyboard is closed. */
+#keys[hidden]{display:none}
+.tools #keyboard-toggle[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:-2px}

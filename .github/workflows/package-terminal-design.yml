@@ -5,28 +5,31 @@ on:
     paths:
       - public/terminal.css
       - public/terminal.mjs
+      - public/connection.mjs
+      - public/index.html
       - .github/workflows/package-terminal-design.yml
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   package-design:
-    name: Package CSS and terminal typography
+    name: Package terminal UI assets
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check and package the two public assets
+      - name: Check and package the public UI assets
         shell: bash
         run: |
           set -euo pipefail
           node --check public/terminal.mjs
+          node --check public/connection.mjs
           mkdir -p release
-          install -m 0644 public/terminal.css public/terminal.mjs release/
+          install -m 0644 public/terminal.css public/terminal.mjs public/connection.mjs public/index.html release/
           printf '%s\n' "$GITHUB_SHA" > release/commit.txt
-          (cd release && sha256sum terminal.css terminal.mjs > SHA256SUMS)
+          (cd release && sha256sum terminal.css terminal.mjs connection.mjs index.html > SHA256SUMS)
       - name: Upload terminal design artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
