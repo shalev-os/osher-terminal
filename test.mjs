@@ -113,9 +113,10 @@ console.log("Phone keyboard symbols and arrows passed.");
   button.disabled = false;
   const queue = new Map();
   let seq = 0, deletes = 0;
-  let enabled = true;
+  let enabled = true, speed = "standard";
   const repeat = bindKeyRepeat(button,() => deletes++,{
     enabled: () => enabled,
+    speed: () => speed,
     schedule(fn,ms) { queue.set(++seq,{fn,ms}); return seq; },
     cancel(id) { queue.delete(id); },
   });
@@ -138,6 +139,14 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(queue.size,0);
   assert.equal(repeat.skipClick({detail:1}),true);
   assert.equal(repeat.skipClick({detail:0}),false);
+  for (const [preset,delay] of [["slow",110],["fast",45],["toString",72]]) {
+    speed = preset;
+    button.listeners.pointerdown(finger);
+    runNext(380);
+    runNext(delay);
+    button.listeners.pointercancel(finger);
+    assert.equal(queue.size,0);
+  }
   button.listeners.pointerdown(finger);
   button.listeners.pointercancel(finger);
   assert.equal(queue.size,0);

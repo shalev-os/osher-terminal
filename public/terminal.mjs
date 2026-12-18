@@ -1,4 +1,4 @@
-import { resilientConnection, mountKeyboard } from "./connection.mjs";
+import { resilientConnection, mountKeyboard, backspaceRepeatIntervals } from "./connection.mjs";
 import { Terminal } from "/vendor/xterm.mjs";
 import { FitAddon } from "/vendor/addon-fit.mjs";
 import { SearchAddon } from "/vendor/addon-search.mjs";
@@ -328,7 +328,7 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true, cursorStyle:"block", scrollback:1500};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500};
 const cursorStyles = ["block","bar","underline"];
 const scrollbackSizes = [500,1500,3000,5000];
 const lineHeights = [1.15,1.3,1.5];
@@ -347,6 +347,7 @@ function loadAppearance() {
       theme:themeChoices.includes(p.theme) ? p.theme : defaults.theme,
       lineHeight:lineHeights.includes(p.lineHeight) ? p.lineHeight : defaults.lineHeight,
       repeatBackspace:typeof p.repeatBackspace === "boolean" ? p.repeatBackspace : defaults.repeatBackspace,
+      repeatSpeed:Object.hasOwn(backspaceRepeatIntervals,p.repeatSpeed) ? p.repeatSpeed : defaults.repeatSpeed,
       cursorStyle:cursorStyles.includes(p.cursorStyle) ? p.cursorStyle : defaults.cursorStyle,
       scrollback:scrollbackSizes.includes(p.scrollback) ? p.scrollback : defaults.scrollback,
     };
@@ -387,7 +388,7 @@ settingsDialog.innerHTML = `
   <form method="dialog">
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9 5l6 14M5.5 14h7M16 16h5m-2.5-2.5v5"/></svg><span><strong>Appearance</strong><small>Theme, typeface, and text size</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing, cursor, and scrollback</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><div class="setting-row"><label for="setting-cursor">Cursor shape</label><select id="setting-cursor"><option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option></select></div><div class="setting-row"><label for="setting-scrollback">Scrollback lines</label><select id="setting-scrollback" aria-describedby="scrollback-hint"><option value="500">500</option><option value="1500">1,500</option><option value="3000">3,000</option><option value="5000">5,000</option></select></div><small id="scrollback-hint">Reducing this limit discards the oldest lines from this browser’s terminal history.</small></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div></div></details>
     <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
     <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
   </form>
@@ -405,6 +406,8 @@ function syncSettings() {
   id("setting-spacing").value = String(appearance.lineHeight);
   id("setting-language").value = id("keys").dataset.language || "en";
   id("setting-repeat").checked = appearance.repeatBackspace;
+  id("setting-repeat-speed").value = appearance.repeatSpeed;
+  id("setting-repeat-speed").disabled = !appearance.repeatBackspace;
 }
 const fontLoads = new Map();
 let faceRevision = 0;
@@ -497,7 +500,9 @@ id("setting-spacing").addEventListener("change",event => {
 });
 id("setting-language").addEventListener("change",event => keyboard.setLanguage(event.target.value));
 id("setting-repeat").addEventListener("change",event => {
-  appearance.repeatBackspace = event.target.checked; applyAppearance();
+  appearance.repeatBackspace = event.target.checked;
+  id("setting-repeat-speed").disabled = !appearance.repeatBackspace;
+  applyAppearance();
 });
 id("setting-theme").addEventListener("change",event => {
   if (!themeChoices.includes(event.target.value)) return;
@@ -523,6 +528,10 @@ id("setting-scrollback").addEventListener("change",event => {
 });
 id("setting-blink").addEventListener("change",event => {
   appearance.blink = event.target.checked; applyAppearance();
+});
+id("setting-repeat-speed").addEventListener("change",event => {
+  if (!Object.hasOwn(backspaceRepeatIntervals,event.target.value)) return;
+  appearance.repeatSpeed = event.target.value; applyAppearance();
 });
 id("setting-size").addEventListener("input",event => setFontSize(Number(event.target.value)));
 id("settings-reset").addEventListener("click",() => {
@@ -691,6 +700,7 @@ const keyboard = mountKeyboard(keys, data => send("0", data), {
   copy: copyFromTerminal,
   paste: readClipboard,
   canRepeat: () => appearance.repeatBackspace,
+  repeatSpeed: () => appearance.repeatSpeed,
 });
 let clearOnFrame = true, reloadForAccess = false;
 const reconnectButton = id("reconnect");

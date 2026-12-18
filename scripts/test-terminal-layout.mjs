@@ -206,6 +206,8 @@ try{
   await run(`(() => {
     const language = document.getElementById('setting-language');
     language.value='he';language.dispatchEvent(new Event('change',{bubbles:true}));
+    const speed=document.getElementById('setting-repeat-speed');
+    speed.value='fast';speed.dispatchEvent(new Event('change',{bubbles:true}));
     document.getElementById('setting-repeat').click();
   })()`);
   assert.equal(await run("document.getElementById('keys').dataset.language"),"he");
@@ -219,9 +221,11 @@ try{
     open:document.querySelectorAll('#settings-dialog details[open]').length,
     lineSpacing:document.getElementById('setting-spacing').value,
     repeat:document.getElementById('setting-repeat').checked,
+    speed:document.getElementById('setting-repeat-speed').value,
+    speedDisabled:document.getElementById('setting-repeat-speed').disabled,
     cursor:document.getElementById('setting-cursor').value,
     scrollback:document.getElementById('setting-scrollback').value
-  }))()`),{open:0,lineSpacing:"1.5",repeat:false,cursor:"bar",scrollback:"3000"});
+  }))()`),{open:0,lineSpacing:"1.5",repeat:false,speed:"fast",speedDisabled:true,cursor:"bar",scrollback:"3000"});
   await waitForDrawer();
   await tapAt({x:8,y:100});
   await drawerClosed();
@@ -236,6 +240,7 @@ try{
   await tap("#settings-button");
   await waitForDrawer();
   await tap("#settings-reset");
+  assert.equal(await run("document.getElementById('setting-repeat-speed').value"),"standard");
   assert.equal(await run("document.getElementById('keys').dataset.language"),"en");
   await tap("#settings-dialog button[value=done]");
   await tap("[data-workspace-add]");
