@@ -316,3 +316,11 @@ main {
 }
 
 #keys [data-delete-key]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+#keys .mobile-hebrew{display:none}
+@media(max-width:600px){
+  #keys[data-layer="letters"][data-language="he"] .mobile-letters{display:none}
+  #keys[data-layer="letters"][data-language="he"] .mobile-hebrew{display:grid;gap:inherit;min-width:0}
+  #keys .mobile-hebrew .key-row{direction:ltr}
+  #keys .mobile-keys .key-row .language-key .key-legend{font-size:19px}
+}
