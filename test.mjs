@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {resilientConnection} from './public/connection.mjs';
+import {resilientConnection,setupWorkspaceTabs} from './public/connection.mjs';
 let clock=0, visible=true, online=true, serial=0, restores=0;
 const queue=new Map(), wires=[];
 const c=resilientConnection({
@@ -110,4 +110,62 @@ console.log("Phone keyboard symbols and arrows passed.");
   repeat.stop();
   assert.equal(queue.size,0);
   console.log("Backspace tap, hold and cancellation passed.");
+}
+
+{
+  // Exercise the compact strip without a browser or authentication fixture.
+  const create = () => ({
+    dataset:{}, attrs:{}, children:[], listeners:{}, hidden:true, textContent:"",
+    setAttribute(name,value){this.attrs[name]=value;},
+    addEventListener(name,listener){this.listeners[name]=listener;},
+    replaceChildren(...children){this.children=children;},
+    focus(){this.focused=true;}
+  });
+  const strip=create(), live=create(), list=create(), add=create(), status=create();
+  const listeners=[];
+  live.dataset.ready="true";
+  strip.querySelector=selector=>({
+    "[data-workspace-list]":list,"[data-workspace-add]":add,"[data-workspace-status]":status
+  })[selector];
+  const target={hidden:false,activeElement:null,
+    getElementById:id=>({"workspace-tabs":strip,state:live})[id],
+    createElement:create,addEventListener:()=>{}
+  };
+  const requests=[];
+  let timer;
+  class Observer { constructor(cb){listeners.push(cb);} observe(){} }
+  setupWorkspaceTabs(target,{
+    Observer,repeat:cb=>{timer=cb;},
+    request:(url,opts)=>new Promise(resolve=>requests.push({url,opts,resolve}))
+  });
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const tabs=[{id:"@1",index:0,active:true},{id:"@2",index:1,active:false}];
+  const ok=({limited=false,next=tabs}={})=>({ok:true,json:async()=>({tabs:next,atLimit:limited})});
+  requests[0].resolve(ok()); await tick();
+  assert.equal(strip.hidden,false);
+  assert.deepEqual(list.children.map(b=>b.textContent),["Tab 1","Tab 2"]);
+  assert.equal(list.children[0].attrs["aria-pressed"],"true");
+  assert.equal(add.attrs["aria-disabled"],"false");
+  timer(); assert.equal(requests.length,2);
+  add.listeners.click(); add.listeners.click();
+  assert.equal(requests.length,2,"don't race a GET or double-fire a queued action");
+  assert.equal(add.attrs["aria-disabled"],"true");
+  requests[1].resolve(ok()); await tick();
+  assert.equal(requests[2].url,"/workspace-tabs/new");
+  assert.equal(requests[2].opts.method,"POST");
+  assert.equal(requests[2].opts.headers["X-Osher-Workspace"],"1");
+  requests[2].resolve({ok:false,status:503}); await tick();
+  assert.equal(status.hidden,false);
+  assert.match(status.textContent,/Could not open tab/);
+  assert.equal(add.attrs["aria-disabled"],"false");
+  list.children[1].listeners.click();
+  assert.equal(requests[3].url,"/workspace-tabs/select");
+  assert.equal(requests[3].opts.headers["X-Osher-Window"],"@2");
+  requests[3].resolve(ok({limited:true,next:[{...tabs[0],active:false},{...tabs[1],active:true}]})); await tick();
+  assert.equal(list.children[1].attrs["aria-pressed"],"true");
+  assert.equal(add.attrs["aria-disabled"],"true");
+  assert.equal(status.hidden,true);
+  add.listeners.click();
+  assert.equal(status.textContent,"Tab limit reached.");
+  assert.equal(requests.length,4);
 }
