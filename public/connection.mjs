@@ -68,6 +68,9 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
 const key = (label, bytes, weight = 1) => ({label, bytes, weight});
 const pairRow = (plain, shifted) => [...plain].map((value, i) => ({label:value, shifted:shifted[i], weight:1}));
 const modifier = (label, mod, weight=1.3) => ({label, mod, weight});
+const arrowKeys = [
+  key("←","\x1b[D"), key("↑","\x1b[A"), key("↓","\x1b[B"), key("→","\x1b[C"),
+];
 const keyboardRows = [
   [key("Esc","\x1b",1.23), ..."PQRS".split("").map((s,i)=>key("F"+(i+1),"\x1bO"+s)),
     ...[15,17,18,19,20,21,23,24].map((n,i)=>key("F"+(i+5),"\x1b["+n+"~"))],
@@ -77,7 +80,7 @@ const keyboardRows = [
   [modifier("⇧ Shift","shift",2.1), ...pairRow("zxcvbnm,./","ZXCVBNM<>?"), modifier("⇧ Shift","shift",2.1)],
   [modifier("Fn","fn",1), modifier("Ctrl","ctrl",1), modifier("Alt","alt",1), modifier("Command","cmd",1.25),
     key("Space"," ",4.55), modifier("Command","cmd",1.25), modifier("Alt","alt",1),
-    key("←","\x1b[D"), key("↑","\x1b[A"), key("↓","\x1b[B"), key("→","\x1b[C")],
+    ...arrowKeys],
 ];
 const layer = (label, target, weight) => ({label, layer:target, weight});
 const mobileRows = {
@@ -89,7 +92,7 @@ const mobileRows = {
   ],
   numbers:[
     pairRow("1234567890","1234567890"),
-    pairRow('-/:;()const fnCodes@"','-/:;()const fnCodes@"'),
+    pairRow('-/:;()$&@"','-/:;()$&@"'),
     [...pairRow(".,?!'","<>?~'"), key("⌫","\x7f",1.5)],
     [layer("ABC","letters",1.45), layer("⌘","console",1.15), key("Space"," ",4.6),key("Enter","\r",1.7)],
   ],
@@ -205,6 +208,12 @@ export function mountKeyboard(root, send, shortcuts={}) {
     mountRows(rows,group);
     mobile.append(group);
   }
+  const navigation = document.createElement("div");
+  navigation.className = "mobile-navigation";
+  navigation.setAttribute("role","group");
+  navigation.setAttribute("aria-label","Arrow keys");
+  mountRows([arrowKeys],navigation);
+  mobile.append(navigation);
   root.append(back,desktop,mobile);
   paint();
   return {setReady(ready){for (const [,button] of tracked) button.disabled = !ready;}};
