@@ -1,8 +1,9 @@
 export function resilientConnection({ connect, visible, online, now = Date.now, set = setTimeout, clear = clearTimeout, status, restored, stopped, probeAfter = 12000 }) {
   let socket, timer, retry = 0, generation = 0, suspendedAt = null, ended = false, policyStop = false, connecting = false, deadline;
+  let ready = false, unexplainedFailures = 0;
   const delays = [350, 900, 2000, 4000, 8000, 15000, 30000];
   const cancel = () => { clear(timer); timer = undefined; };
-  const current = () => socket && socket.readyState === 1;
+  const current = () => ready && socket?.readyState === 1;
   function schedule() {
     if (ended || policyStop || connecting || !visible() || !online() || timer !== undefined || current()) return;
     if (retry >= delays.length) { status("Reconnect needed", false); return; }
@@ -11,38 +12,64 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
   function discard() {
     ++generation;
     clear(deadline);
-    connecting = false;
+    connecting = ready = false;
     const previous = socket; socket = undefined;
     if (previous && previous.readyState < 2) previous.close(1000, "Resume terminal");
+  }
+  function interrupted(unexplained) {
+    if (unexplained && visible() && online()) unexplainedFailures++;
+    if (unexplainedFailures >= 3) {
+      // A failed HTTP upgrade can hide Access expiry behind code 1006.
+      // Reload through the normal top-level Access flow; do not assume expiry.
+      policyStop = true;
+      status("Reload to reconnect", false, true);
+      return;
+    }
+    status(online() ? "Reconnecting…" : "Offline", false);
+    schedule();
   }
   function open() {
     if (ended || policyStop || !visible() || !online() || connecting || current()) return;
     cancel(); connecting = true;
     const own = ++generation;
     status("Connecting…", false);
-    deadline = set(() => {
-      if (own !== generation) return;
-      discard(); status("Reconnecting…", false); schedule();
-    }, 9000);
+    const watchdog = (ms) => {
+      clear(deadline);
+      deadline = set(() => {
+        if (own !== generation) return;
+        discard(); stopped(); interrupted(true);
+      }, ms);
+    };
+    watchdog(9000);
     try {
       socket = connect({
         opened() {
           if (own !== generation) return;
-          clear(deadline); connecting = false; retry = 0;
-          status("Connected", true); restored(socket);
+          status("Opening terminal…", false);
+          watchdog(8000);
+          restored(socket);
+        },
+        received() {
+          if (own !== generation || socket?.readyState !== 1) return false;
+          if (!ready) {
+            clear(deadline); connecting = false; retry = 0; unexplainedFailures = 0; ready = true;
+            status("Connected", true);
+          }
+          return true;
         },
         closed(code) {
           if (own !== generation) return;
-          clear(deadline); socket = undefined; connecting = false; stopped();
+          clear(deadline); socket = undefined; connecting = ready = false; stopped();
           if ([1000, 1008, 4001, 4003, 4401, 4403].includes(code)) {
-            policyStop = true; status(code === 1000 ? "Session closed" : "Sign in to reconnect", false); return;
+            policyStop = true;
+            status(code === 1000 ? "Session closed" : "Reload to sign in", false, code !== 1000);
+            return;
           }
-          status(online() ? "Reconnecting…" : "Offline", false); schedule();
+          interrupted(code === 1006);
         },
       });
     } catch {
-      clear(deadline); connecting = false; socket = undefined;
-      status("Reconnecting…", false); schedule();
+      discard(); stopped(); interrupted(true);
     }
   }
   return {
@@ -58,7 +85,7 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
     },
     offline() { cancel(); discard(); stopped(); status("Offline", false); },
     online() { if (!ended && !policyStop) { retry = 0; open(); } },
-    manual() { if (!ended) { policyStop = false; retry = 0; discard(); stopped(); open(); } },
+    manual() { if (!ended) { policyStop = false; retry = 0; unexplainedFailures = 0; discard(); stopped(); open(); } },
     stop() { ended = true; cancel(); discard(); stopped(); },
     get socket() { return current() ? socket : undefined; },
   };
