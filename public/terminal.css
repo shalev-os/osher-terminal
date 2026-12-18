@@ -308,3 +308,9 @@ main {
 #settings-dialog .settings-actions{display:flex;justify-content:space-between;gap:.4rem;margin-top:.25rem}
 #settings-dialog :is(button,select){background:var(--glass-fill);box-shadow:var(--glass-depth)}
 #settings-dialog output{font-variant-numeric:tabular-nums}
+
+/* Keep navigation grouped at the center of the phone keyboard. */
+@media(max-width:600px){
+  #keys .mobile-navigation .key-row{justify-content:center;gap:6px}
+  #keys .mobile-navigation .key-row button{flex:0 0 48px;min-height:44px}
+}
