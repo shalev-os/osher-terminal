@@ -258,3 +258,7 @@ main {
   .bar,.tools,.terminal-window-bar,#keys,#paste-dialog {background:#ededf0;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
   #paste-dialog .paste-actions button,#paste-value,#keys .console-back {background:#dedee3;border-color:#76767f;box-shadow:none}
 }
+
+/* Reserve no space when the keyboard is closed. */
+#keys[hidden]{display:none}
+.tools #keyboard-toggle[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:-2px}
