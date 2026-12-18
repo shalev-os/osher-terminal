@@ -22,3 +22,4 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: node --check public/connection.mjs && node --check public/terminal.mjs && node --check gateway.mjs
+      - run: sh scripts/test-attach-session.sh
