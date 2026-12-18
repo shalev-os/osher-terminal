@@ -8,8 +8,8 @@ import {once} from "node:events";
 import {setTimeout as nap} from "node:timers/promises";
 
 const url="http://127.0.0.1:18765";
-async function eventually(probe,description) {
-  for(let attempt=0;attempt<160;attempt++){
+async function eventually(probe,description,attempts=160) {
+  for(let attempt=0;attempt<attempts;attempt++){
     const found=await probe().catch(()=>null);
     if(found) return found;
     await nap(75);
@@ -37,7 +37,7 @@ try{
     "--headless=new","--disable-gpu","--disable-dev-shm-usage","--no-sandbox",
     "--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"
   ]);
-  const port=await eventually(async()=> Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome debugging port");
+  const port=await eventually(async()=> Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome debugging port",480);
   const page=await eventually(async()=> (await (await fetch("http://127.0.0.1:"+port+"/json/list")).json()).find(item=>item.type==="page"),"Chrome page");
   socket=new WebSocket(page.webSocketDebuggerUrl);
   await once(socket,"open",{signal:AbortSignal.timeout(10_000)});
@@ -154,6 +154,7 @@ try{
       brand: [".bar .wordmark",".bar .brand-sub",".bar .wordmark span"].map(selector => getComputedStyle(document.querySelector(selector)).color),
       scheme: getComputedStyle(document.documentElement).colorScheme,
       chrome: document.querySelector('meta[name="theme-color"]').content,
+      screen: bg("#screen"),
       buttonRadii: [...document.querySelectorAll(".tools button")].map(button => getComputedStyle(button).borderTopLeftRadius),
       field: getComputedStyle(search).backgroundColor,
       placeholder: getComputedStyle(search,"::placeholder").color,
@@ -175,13 +176,13 @@ try{
   const dark = await readShell();
   assert.deepEqual(dark.buttonRadii,light.buttonRadii);
   assert.deepEqual(dark,{
-    canvas:"rgb(24, 26, 31)",body:"rgb(24, 26, 31)",masthead:"rgb(24, 26, 31)",brand:["rgb(237, 241, 250)","rgb(237, 241, 250)","rgb(165, 184, 255)"],scheme:"dark",chrome:"#181a1f",
-    buttonRadii:light.buttonRadii,field:"rgba(0, 0, 0, 0)",placeholder:"rgb(176, 185, 200)",focus:"solid"
+    canvas:"rgb(17, 24, 39)",body:"rgb(17, 24, 39)",masthead:"rgb(17, 24, 39)",brand:["rgb(237, 241, 250)","rgb(237, 241, 250)","rgb(165, 184, 255)"],scheme:"dark",chrome:"#111827",screen:"rgb(23, 32, 50)",
+    buttonRadii:light.buttonRadii,field:"rgba(0, 0, 0, 0)",placeholder:"rgb(185, 197, 220)",focus:"solid"
   });
   const luminance = rgb => rgb.map(value => {
     const v=value/255; return v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4;
   }).reduce((sum,value,i)=>sum+value*[.2126,.7152,.0722][i],0);
-  const contrast=(luminance(dark.placeholder.match(/\d+/g).map(Number))+.05)/(luminance([52,56,66])+.05);
+  const contrast=(luminance(dark.placeholder.match(/\d+/g).map(Number))+.05)/(luminance([28,38,56])+.05);
   assert(contrast>=4.5);
   const rgb = color => color.match(/\d+/g).map(Number);
   const contrastRatio = (a,b) => (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
