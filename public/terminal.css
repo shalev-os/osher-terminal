@@ -264,3 +264,12 @@ main {
 .tools #keyboard-toggle[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:-2px}
 
 #copy-button[data-copied="true"]{color:var(--green);outline:2px solid currentColor;outline-offset:-2px}
+
+/* Keep phone letter and number legends identical; do not resize the keycaps. */
+@media(max-width:600px){
+  #keys .mobile-keys .key-row button.letter-key .key-legend,
+  #keys .mobile-keys .mobile-numbers .key-row:first-child button .key-legend{
+    font:500 clamp(21px,6.45vw,27px)/1 -apple-system,system-ui,sans-serif;
+    font-variant-numeric:lining-nums;
+  }
+}
