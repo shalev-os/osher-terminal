@@ -273,3 +273,25 @@ main {
     font-variant-numeric:lining-nums;
   }
 }
+
+/* Match the portfolio masthead; keep glass treatment below the wordmark. */
+.bar{
+  min-height:73px;
+  background:#f5f3ed;
+  color:#151820;
+  border-bottom:1px solid #d4d3ca;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  box-shadow:none;
+}
+.bar .brand{gap:12px}
+.bar .wordmark{font-family:Inter,system-ui,sans-serif}
+.bar .brand-sub{padding-left:12px;letter-spacing:.09em}
+@media(max-width:680px){
+  main{padding-top:0}
+  .bar{
+    min-height:calc(59px + env(safe-area-inset-top,0px));
+    padding-block:env(safe-area-inset-top,0px) 0;
+    padding-inline:max(18px,env(safe-area-inset-left,0px)) max(18px,env(safe-area-inset-right,0px));
+  }
+}
