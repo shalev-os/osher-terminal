@@ -298,3 +298,70 @@ export function mountKeyboard(root, send, shortcuts={}) {
     for (const [,button] of tracked) button.disabled = !ready;
   }};
 }
+
+function setupWorkspaceTabs() {
+  const strip = document.getElementById("workspace-tabs");
+  const state = document.getElementById("state");
+  if (!strip || !state || typeof MutationObserver === "undefined") return;
+  const list = strip.querySelector("[data-workspace-list]");
+  const add = strip.querySelector("[data-workspace-add]");
+  const status = strip.querySelector("[data-workspace-status]");
+  let pending = false, supported = true;
+  let buttons = new Map();
+  const ready = () => state.dataset.ready === "true" && !document.hidden;
+  const block = () => {
+    for (const b of buttons.values()) b.disabled = !ready();
+    add.disabled = true;
+  };
+  const request = async (method="GET",suffix="",id) => {
+    if (!supported || pending || !ready()) return;
+    pending = true;
+    if (method === "POST") status.textContent = "";
+    try {
+      const headers = method === "POST" ? {"X-Osher-Workspace":"1"} : {};
+      if (id) headers["X-Osher-Window"] = id;
+      const response = await fetch("/workspace-tabs"+suffix,{
+        method,headers,mode:"same-origin",credentials:"same-origin",cache:"no-store",
+        redirect:"error",signal:AbortSignal.timeout(4500)
+      });
+      if (response.status === 404 && method === "GET") { supported = false; strip.hidden = true; return; }
+      if (!response.ok) throw new Error(response.status===409 ? "Workspace limit reached." : "Workspace action unavailable.");
+      const {tabs,atLimit} = await response.json();
+      if (!Array.isArray(tabs)) throw new Error("Workspace action unavailable.");
+      const focused = document.activeElement?.dataset?.workspaceId;
+      const next = new Map();
+      for (const tab of tabs) {
+        if (!/^@[0-9]{1,10}$/.test(tab.id) || !Number.isSafeInteger(tab.index) || tab.index < 0) continue;
+        let b = buttons.get(tab.id);
+        if (!b) {
+          b = document.createElement("button");
+          b.type = "button";
+          const tabId = tab.id;
+          b.dataset.workspaceId = tabId;
+          b.addEventListener("click",()=>request("POST","/select",tabId));
+        }
+        b.textContent = "Workspace " + (tab.index + 1);
+        b.setAttribute("aria-pressed",String(tab.active===true));
+        b.disabled = !ready();
+        next.set(tab.id,b);
+      }
+      if (Array.from(buttons.keys()).join(",") !== Array.from(next.keys()).join(",")) {
+        list.replaceChildren(...next.values());
+        if (focused && next.has(focused)) next.get(focused).focus({preventScroll:true});
+      }
+      buttons = next;
+      strip.hidden = false;
+      add.disabled = atLimit===true || !ready();
+      if (method === "POST") status.textContent = "Workspace updated.";
+    } catch (error) {
+      if (method === "POST") status.textContent = error?.message || "Workspace action unavailable.";
+    } finally { pending = false; }
+  };
+  add.addEventListener("click",()=>request("POST","/new"));
+  new MutationObserver(()=>{ if(ready()) void request(); else block(); })
+    .observe(state,{attributes:true,attributeFilter:["data-ready"]});
+  document.addEventListener("visibilitychange",()=>{if(ready()) void request(); else block();});
+  setInterval(()=>{ if (supported) void request(); },5000);
+  if (ready()) void request();
+}
+if (typeof document !== "undefined") setupWorkspaceTabs();

@@ -5,6 +5,7 @@ import {fileURLToPath} from "node:url";
 import {dirname,join} from "node:path";
 import {WebSocket, WebSocketServer} from "ws";
 import {createAccessCheck} from "./access.mjs";
+import {createWorkspaceHandler,createTmuxRunner} from "./workspace-tabs.mjs";
 const {OSHER_HOST:host,OSHER_TEAM:team,OSHER_AUDIENCE:audience,OSHER_EMAIL:email,OSHER_GATEWAY_SOCKET:listen,OSHER_TTYD_SOCKET:backend} = process.env;
 if (!/^[a-z0-9.-]+\.osher\.cc$/.test(host ?? "") || !listen?.startsWith("/run/") ||
     !backend?.startsWith("/run/") || !/^[a-zA-Z0-9/_.-]+$/.test(backend) || listen === backend || process.getuid() === 0) {
@@ -16,6 +17,8 @@ for (const p of [listen,backend]) {
 }
 const check = createAccessCheck({team,audience,email});
 const root=dirname(fileURLToPath(import.meta.url)), origin="https://"+host;
+const workspace = createWorkspaceHandler({origin,
+  run:process.env.OSHER_WORKSPACE_TABS === "1" ? createTmuxRunner() : undefined});
 const files = new Map([
   ["/",["public/index.html","text/html"]], ["/terminal.css",["public/terminal.css","text/css"]],
   ["/terminal.mjs",["public/terminal.mjs","application/javascript"]],
@@ -28,6 +31,7 @@ const files = new Map([
 const access = req => req.headers.host === host && check(req.headers["cf-access-jwt-assertion"]);
 const server = createServer({headersTimeout:5000,requestTimeout:8000,maxHeaderSize:16384},async(req,res)=>{
   if (!(await access(req))) return res.writeHead(403,{"Cache-Control":"no-store"}).end();
+  if (await workspace(req,res)) return;
   const file = req.method === "GET" && files.get(req.url);
   if (!file) return res.writeHead(404).end();
   const body=createReadStream(join(root,file[0]));
