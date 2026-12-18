@@ -458,9 +458,12 @@ pasteButton.before(copyButton);
 const copyDialog = document.createElement("dialog");
 copyDialog.id = "copy-dialog";
 copyDialog.setAttribute("aria-labelledby","copy-heading");
-copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select the text you want to copy</label><textarea id="copy-value" rows="6" readonly></textarea><div class="paste-actions"><button type="button" id="copy-close">Done</button></div>';
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-close">Done</button></div>';
 document.querySelector("main").append(copyDialog);
 const copyValue = id("copy-value");
+const copyNote = id("copy-note");
+const copyConfirm = id("copy-confirm");
+const copyHint = "Copy uses your selection, or all text if nothing is selected.";
 const copyConfirmation = document.createElement("div");
 copyConfirmation.className = "sr-only";
 copyConfirmation.setAttribute("role","status");
@@ -477,10 +480,16 @@ function visibleTerminalText() {
 }
 function chooseText(text, selectAll) {
   copyValue.value = text;
+  copyNote.textContent = copyHint;
+  copyConfirm.disabled = !text;
   copyDialog.showModal();
-  copyValue.focus({preventScroll:true});
-  if (selectAll) copyValue.select();
-  else copyValue.setSelectionRange(0,0);
+  if (selectAll) {
+    copyValue.focus({preventScroll:true});
+    copyValue.select();
+  } else {
+    copyValue.setSelectionRange(0,0);
+    copyConfirm.focus({preventScroll:true});
+  }
 }
 let confirmationTimer;
 async function copyFromTerminal() {
@@ -497,8 +506,34 @@ async function copyFromTerminal() {
   },1500);
 }
 copyButton.addEventListener("click",copyFromTerminal);
+id("copy-select-all").addEventListener("click",() => {
+  copyValue.focus({preventScroll:true});
+  copyValue.select();
+});
+copyValue.addEventListener("input",() => {
+  copyConfirm.disabled = !copyValue.value;
+  copyNote.textContent = copyHint;
+});
+copyConfirm.addEventListener("click",async () => {
+  const value = copyValue.value;
+  const start = copyValue.selectionStart;
+  const end = copyValue.selectionEnd;
+  if (!value) return;
+  const hasSelection = start < end;
+  const contents = hasSelection ? value.slice(start,end) : value;
+  // Call the clipboard directly from this tap so Safari retains user activation.
+  try {
+    await navigator.clipboard.writeText(contents);
+    if (copyDialog.open) copyNote.textContent = "Copied.";
+  } catch {
+    if (!copyDialog.open || copyValue.value !== value) return;
+    copyValue.focus({preventScroll:true});
+    copyValue.setSelectionRange(hasSelection ? start : 0,hasSelection ? end : value.length);
+    copyNote.textContent = "Clipboard access was blocked. Use Copy in the selection menu.";
+  }
+});
 id("copy-close").addEventListener("click",() => copyDialog.close());
-copyDialog.addEventListener("close",() => { copyValue.value = ""; });
+copyDialog.addEventListener("close",() => { copyValue.value = ""; copyNote.textContent = ""; });
 const pasteDialog = document.createElement("dialog");
 pasteDialog.id = "paste-dialog";
 pasteDialog.setAttribute("aria-labelledby","paste-heading");
