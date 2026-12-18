@@ -22,6 +22,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check:entrypoint
       - run: npm test
+      - run: node --test traffic-metrics.test.mjs
+      - name: Exercise the real gateway with an isolated fake ttyd and Access fixture
+        run: |
+          sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /run/osher-traffic-fixture /var/lib/osher-terminal-traffic
+          OSHER_TEST_RUNTIME=/run/osher-traffic-fixture node scripts/test-gateway-traffic.mjs
       - run: npm run test:layout
       - run: node --check public/connection.mjs && node --check public/terminal.mjs && node --check gateway.mjs
       - run: sh scripts/test-attach-session.sh
