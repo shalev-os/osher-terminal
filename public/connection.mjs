@@ -120,9 +120,46 @@ const keyFaces = {
   Tab:["⇥","Tab"], Caps:["⇪","Caps Lock"], Enter:["↵","Return"], "⇧ Shift":["⇧","Shift"],
   Space:["","Space"],
 };
+// Backspace repeats only while a primary pointer is held on a visible key.
+export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTimeout}={}) {
+  let pointer = null, timer = null, repeated = false;
+  function stop() {
+    pointer = null;
+    if (timer !== null) { cancel(timer); timer = null; }
+  }
+  function tick() {
+    timer = null;
+    if (pointer === null || button.disabled || !button.getClientRects().length) { stop(); return; }
+    repeated = true;
+    fire();
+    if (pointer !== null) timer = schedule(tick,72);
+  }
+  button.addEventListener("pointerdown",event => {
+    if (!event.isPrimary || event.button !== 0 || button.disabled) return;
+    stop();
+    repeated = false;
+    pointer = event.pointerId;
+    timer = schedule(tick,380);
+  });
+  const stopPointer = event => { if (event.pointerId === pointer) stop(); };
+  for (const name of ["pointerup","pointercancel","pointerleave","lostpointercapture"]) button.addEventListener(name,stopPointer);
+  button.addEventListener("pointermove",event => {
+    if (event.pointerId !== pointer) return;
+    const r = button.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) stop();
+  });
+  button.addEventListener("blur",stop);
+  button.addEventListener("contextmenu",event => event.preventDefault());
+  return {stop,skipClick(event) {
+    if (!repeated || event?.detail === 0) return false;
+    repeated = false;
+    return true;
+  }};
+}
 export function mountKeyboard(root, send, shortcuts={}) {
   const mods = {shift:false,ctrl:false,alt:false,caps:false,fn:false,cmd:false};
   const tracked = [];
+  const repeaters = [];
   function paint() {
     for (const [item,button,legend] of tracked) {
       if (item.mod) button.setAttribute("aria-pressed",String(mods[item.mod]));
@@ -177,7 +214,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       else if (item.label === "↓") button.setAttribute("aria-label","Down");
       else if (item.label === "←") button.setAttribute("aria-label","Left");
       else if (item.label === "→") button.setAttribute("aria-label","Right");
-      button.addEventListener("click",() => {
+      function press() {
         if (item.layer) { showLayer(item.layer, button.matches(":focus-visible")); return; }
         if (item.mod) mods[item.mod] = !mods[item.mod];
         else {
@@ -188,7 +225,10 @@ export function mountKeyboard(root, send, shortcuts={}) {
           mods.shift=mods.ctrl=mods.alt=mods.fn=mods.cmd=false;
         }
         paint();
-      });
+      }
+      const repeat = item.label === "⌫" ? bindKeyRepeat(button,press) : null;
+      if (repeat) repeaters.push(repeat);
+      button.addEventListener("click", event => { if (!repeat?.skipClick(event)) press(); });
       tracked.push([item,button,legend]);
       if (group === desktop && index===5 && /^[←↑↓→]$/.test(item.label)) arrows.append(button);
       else row.append(button);
@@ -216,5 +256,9 @@ export function mountKeyboard(root, send, shortcuts={}) {
   mobile.prepend(navigation);
   root.append(back,desktop,mobile);
   paint();
-  return {setReady(ready){for (const [,button] of tracked) button.disabled = !ready;}};
+  document.addEventListener("visibilitychange",() => { if (document.hidden) repeaters.forEach(repeat => repeat.stop()); });
+  return {setReady(ready) {
+    if (!ready) repeaters.forEach(repeat => repeat.stop());
+    for (const [,button] of tracked) button.disabled = !ready;
+  }};
 }
