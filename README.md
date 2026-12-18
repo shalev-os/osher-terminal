@@ -1,6 +1,6 @@
 # Osher Terminal
 
-Source code for Osher Terminal, an Osher browser terminal interface. The repository is public; the running terminal remains private and requires authorization. Includes Zsh and Starship configuration, an iPhone-friendly on-screen keyboard, a connection indicator, terminal search and reconnect support. Production is protected by Cloudflare Access. No public demo executes a shell.
+Source code for Osher Terminal, an Osher browser terminal interface. The repository is public; the running terminal remains private and requires authorization. New sessions use interactive Bash. Includes an iPhone-friendly on-screen keyboard, a connection indicator, terminal search and reconnect support. Production is protected by Cloudflare Access. No public demo executes a shell.
 
 ## Local development
 
