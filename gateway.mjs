@@ -4,6 +4,7 @@ import {lstatSync, statSync, createReadStream, chmodSync, unlinkSync} from "node
 import {fileURLToPath} from "node:url";
 import {dirname,join} from "node:path";
 import {WebSocket, WebSocketServer} from "ws";
+import {configuredTrafficMetrics} from "./traffic-metrics.mjs";
 import {createAccessCheck} from "./access.mjs";
 import {createWorkspaceHandler,createTmuxRunner} from "./workspace-tabs.mjs";
 const {OSHER_HOST:host,OSHER_TEAM:team,OSHER_AUDIENCE:audience,OSHER_EMAIL:email,OSHER_GATEWAY_SOCKET:listen,OSHER_TTYD_SOCKET:backend} = process.env;
@@ -28,9 +29,21 @@ const files = new Map([
   ["/vendor/addon-fit.mjs",["node_modules/@xterm/addon-fit/lib/addon-fit.mjs","application/javascript"]],
   ["/vendor/addon-search.mjs",["node_modules/@xterm/addon-search/lib/addon-search.mjs","application/javascript"]],
 ]);
+let active=0;
+let stopping=false;
 const access = req => req.headers.host === host && check(req.headers["cf-access-jwt-assertion"]);
 const server = createServer({headersTimeout:5000,requestTimeout:8000,maxHeaderSize:16384},async(req,res)=>{
+  const start=performance.now();
   if (!(await access(req))) return res.writeHead(403,{"Cache-Control":"no-store"}).end();
+  const page=req.method==="GET" && req.url==="/";
+  let observed=false;
+  const finish=(code)=>{
+    if(observed) return;
+    observed=true; traffic.http(code,performance.now()-start,page);
+  };
+  res.once("finish",()=>finish(res.statusCode));
+  res.once("close",()=>finish(res.writableFinished ? res.statusCode : 0));
+  if(res.destroyed) finish(0);
   if (await workspace(req,res)) return;
   const file = req.method === "GET" && files.get(req.url);
   if (!file) return res.writeHead(404).end();
@@ -41,7 +54,6 @@ const server = createServer({headersTimeout:5000,requestTimeout:8000,maxHeaderSi
   body.pipe(res);
 });
 const wss=new WebSocketServer({noServer:true, maxPayload:65536,perMessageDeflate:false,handleProtocols: protocols => protocols.has("tty") ? "tty" : false});
-let active=0;
 function reject(socket,code=403) {
   socket.end("HTTP/1.1 "+code+" "+(code===403?"Forbidden":"Unavailable")+"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 }
@@ -49,42 +61,55 @@ server.on("upgrade",async(req,socket,head)=>{
   socket.on("error",()=>socket.destroy());
   if(req.method!=="GET" || req.url!=="/ws" || req.headers.origin!==origin || req.headers["sec-websocket-protocol"]!=="tty") return reject(socket);
   const identity=await access(req);
-  if(!identity || socket.destroyed) return reject(socket);
+  if(!identity) return reject(socket);
+  traffic.upgrade("attempt");
+  let accepted=false;
+  const recordReject=()=>{ if(!accepted){accepted=true; traffic.upgrade("rejected");} };
+  if(socket.destroyed){recordReject();return reject(socket);}
+  socket.once("close",recordReject);
   if(active>=2) return reject(socket,503);
   if(!lstatSync(backend,{throwIfNoEntry:false})?.isSocket()) return reject(socket,503);
   wss.handleUpgrade(req,socket,head,client=>{
+    accepted=true;
+    socket.removeListener("close",recordReject);
     active++;
+    traffic.upgrade("accepted");
+    const upgraded=performance.now();
+    let fault=false;
     // Connect through a fixed private UNIX socket. Authorization headers are
     // never forwarded; the local child accepts only the selected tmux session.
     const tty = new WebSocket("ws+unix://"+backend+":/ws","tty",{headers:{Origin:origin,Host:host},handshakeTimeout:4000,maxPayload:2**20,perMessageDeflate:false});
     let queue=[], queued=0, alive=true, done=false;
-    const dispose=()=>{
+    const dispose=code=>{
       if(done) return;
       done=true; active--; queue=[]; clearInterval(pinger); clearTimeout(expiry);
+      traffic.completed(performance.now()-upgraded,fault || (code===1006 && !stopping));
       if(tty.readyState<2) tty.terminate();
     };
     const pinger=setInterval(()=>{ if(!alive) return client.terminate(); alive=false; client.ping(); },15000);
     const expiry=setTimeout(()=>client.close(4401,"Access session expired"), Math.min(identity.expires-Date.now(), 2**31-1));
     client.on("pong",()=>alive=true);
-    client.on("close",dispose); client.on("error",()=>client.terminate());
+    client.on("close",dispose); client.on("error",()=>{fault=true;client.terminate();});
     tty.on("open",()=>{for(const item of queue) tty.send(item);queue=[];queued=0;});
-    tty.on("close",()=>{ if(client.readyState===WebSocket.OPEN) client.close(1012,"Terminal transport ended"); });
-    tty.on("error",()=>{ if(client.readyState===WebSocket.OPEN) client.close(1013,"Terminal unavailable"); });
+    tty.on("close",code=>{ if(client.readyState===WebSocket.OPEN){if(code!==1000) fault=true;client.close(1012,"Terminal transport ended");} });
+    tty.on("error",()=>{ fault=true; if(client.readyState===WebSocket.OPEN) client.close(1013,"Terminal unavailable"); });
     client.on("message",data=>{
-      if(!Buffer.isBuffer(data)) return client.close(1003,"Invalid terminal frame");
-      if(tty.readyState===WebSocket.CONNECTING && queued+data.length<=65536 && queue.length<16) {queue.push(data);queued+=data.length;}
-      else if(tty.readyState===WebSocket.OPEN && tty.bufferedAmount<=2**20) tty.send(data);
-      else client.close(1013,"Terminal transport busy");
+      if(!Buffer.isBuffer(data)){fault=true;return client.close(1003,"Invalid terminal frame");}
+      if(tty.readyState===WebSocket.CONNECTING && queued+data.length<=65536 && queue.length<16) {queue.push(data);queued+=data.length;traffic.bytes("client",data.length);}
+      else if(tty.readyState===WebSocket.OPEN && tty.bufferedAmount<=2**20) {tty.send(data);traffic.bytes("client",data.length);}
+      else {fault=true;client.close(1013,"Terminal transport busy");}
     });
     tty.on("message",data=>{
       if(client.readyState!==WebSocket.OPEN) return;
-      if(client.bufferedAmount>2**20) return client.close(1013,"Slow terminal client");
+      if(client.bufferedAmount>2**20){fault=true;return client.close(1013,"Slow terminal client");}
       client.send(data,{binary:true});
+      traffic.bytes("terminal",data.length);
     });
   });
 });
 if (lstatSync(listen,{throwIfNoEntry:false})) throw new Error("Gateway socket already exists; do not replace an active listener");
 process.umask(0o077);
+const traffic=configuredTrafficMetrics(()=>active);
 server.listen(listen,()=>chmodSync(listen,0o600));
-const stop=()=>{ server.close(); for(const c of wss.clients)c.terminate(); try{unlinkSync(listen);}catch{} };
+const stop=()=>{ if(stopping)return; stopping=true; server.close(()=>void traffic.stop()); for(const c of wss.clients)c.terminate(); try{unlinkSync(listen);}catch{} };
 process.on("SIGTERM",stop); process.on("SIGINT",stop);
