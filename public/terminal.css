@@ -1,0 +1,166 @@
+:root{color-scheme:light;--base:#f8f9fc;--panel:#fff;--surface:#f0f3fa;--line:#dce2ed;--control:#a3aec0;--ink:#151820;--muted:#4e5663;--accent:#2449e8;--selected:#e7ecff;--green:#186548;background:var(--base);color:var(--ink);font:15px system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0}main{max-width:1600px;margin:auto;height:100dvh;min-height:28rem;display:grid;grid-template-rows:auto auto minmax(6rem,1fr) auto;gap:.4rem;padding:max(.6rem,env(safe-area-inset-top)) max(.65rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)) max(.65rem,env(safe-area-inset-left))}
+.bar,.tools,.brand{display:flex;align-items:center;gap:.45rem}
+.bar{justify-content:space-between;min-height:56px;padding:.35rem clamp(.65rem,3vw,1rem);background:var(--panel);border-bottom:1px solid #d4d3ca}
+.brand{min-width:0;gap:clamp(.4rem,2vw,.75rem);white-space:nowrap}.wordmark{font:850 26px/1 system-ui,sans-serif;letter-spacing:-.09em}.wordmark span{color:var(--accent)}.brand-sub{font:600 11px/1 ui-monospace,monospace;letter-spacing:.09em;border-left:1px solid #d4d3ca;padding-left:clamp(.4rem,2vw,.75rem)}h1{font-size:.83rem;color:var(--muted);font-weight:600;margin:0}
+.connection-summary{display:grid;gap:.08rem;color:var(--muted);white-space:nowrap}
+#state{display:flex;align-items:center;gap:.35rem;color:#80520c;font-size:.82rem;font-weight:650}
+#state::before{content:"";width:.43rem;height:.43rem;flex:none;border-radius:50%;background:currentColor}
+#state[data-ready="true"]{color:var(--green)}#state[data-offline="true"]{color:#9b293b}
+#local-time{font-size:.72rem;font-variant-numeric:tabular-nums}
+@media(max-width:370px){.bar{padding-inline:.45rem}.brand-sub{letter-spacing:.035em}.brand h1{font-size:.75rem}.connection-summary{white-space:normal;text-align:end}#state{justify-content:end}}
+#screen{min-height:0;min-width:0;overflow:hidden;padding:.45rem;border-radius:.9rem;border:1px solid var(--line);background:var(--panel)}
+#keys{display:grid;gap:.2rem;min-width:0;width:100%;padding:.3rem;border-radius:.9rem;border:1px solid #c2cce0;background:linear-gradient(145deg,#ffffffd4,#e7ecff80);box-shadow:inset 0 1px 0 #fff,0 5px 18px #15182016;-webkit-backdrop-filter:blur(8px) saturate(1.22);backdrop-filter:blur(8px) saturate(1.22)}
+.key-row{display:flex;gap:.19rem;min-width:0}.key-row button{flex:var(--weight,1) 0 0;min-width:0;min-height:33px;padding:0 .08rem;font:600 clamp(.66rem,1.8vw,.87rem) system-ui;border-radius:.42rem;background:linear-gradient(150deg,#fffe,#f0f3fac9);box-shadow:inset 0 1px 0 #fff;color:var(--ink);white-space:nowrap;touch-action:manipulation}
+.key-row button[data-special],.key-row button[data-mod]{color:#183abf;background:linear-gradient(150deg,#f9faff,#e7ecff)}
+.key-row button[aria-pressed="true"],.key-row button:active{background:var(--accent);color:white}
+.key-row.utilities{overflow-x:auto;scrollbar-width:thin}.key-row.utilities button{min-width:1.62rem}
+button,input{font:inherit;color:inherit;border:1px solid var(--control);background:var(--surface);border-radius:.55rem;min-height:40px}button{cursor:pointer;padding:.25rem .48rem;white-space:nowrap}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}button:disabled{opacity:.45;cursor:default}input{width:100%;min-width:0;padding:.35rem .55rem;font-size:16px;background:var(--panel)}.tools{font-size:.77rem;min-width:0}form{display:flex;gap:.25rem;flex:1;min-width:0}
+@media(max-width:480px){main{padding-inline:.34rem;gap:.25rem}#keys{gap:2px;padding:3px}.key-row button{min-height:25px}.tools{gap:.2rem}.tools button{padding-inline:.36rem}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){#keys{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}.key-row button{background:var(--panel);border-color:var(--control)}}
+@media(min-width:761px){#keys{width:min(100%,760px);justify-self:center}}
+.tools button,.tools input{min-height:28px;padding-block:.1rem}@media(max-width:480px){.tools button,.tools input{min-height:26px}}
+/* Keep the notch, toolbar-facing edges and the terminal the same white in iPhone Safari. */
+@media(max-width:760px){
+  :root,body{background:#fff;-webkit-text-size-adjust:100%}
+  .bar{margin-inline:calc(-1 * max(.65rem,env(safe-area-inset-left))) calc(-1 * max(.65rem,env(safe-area-inset-right)))}
+  #keys{background:linear-gradient(155deg,#fff,#eef3ffc9);border-color:#c8d1e3}
+  .tools button{background:linear-gradient(155deg,#fff,#edf2fcda);box-shadow:inset 0 1px 0 #fff}
+}
+@media(max-width:480px){
+  main{padding-left:max(.34rem,env(safe-area-inset-left));padding-right:max(.34rem,env(safe-area-inset-right))}
+  .bar{margin-inline:calc(-1 * max(.34rem,env(safe-area-inset-left))) calc(-1 * max(.34rem,env(safe-area-inset-right)));padding-left:max(.65rem,env(safe-area-inset-left));padding-right:max(.65rem,env(safe-area-inset-right))}
+}
+@media(max-width:760px) and (prefers-reduced-transparency:reduce), (max-width:760px) and (prefers-contrast:more){
+  #keys,.tools button{background:var(--surface)}
+}
+@media(max-width:760px){
+  #keys{background:linear-gradient(155deg,#ffffffb0,#e8f0ff8c);-webkit-backdrop-filter:blur(7px) saturate(1.15);backdrop-filter:blur(7px) saturate(1.15)}
+  #keys .key-row button,.tools button{background:linear-gradient(155deg,#ffffff8a,#e8f0ff25);border-color:#aab8cf}
+  #keys .key-row button[data-special],#keys .key-row button[data-mod]{background:linear-gradient(155deg,#ffffff5e,#dce7ff35)}
+  #keys .key-row button[aria-pressed="true"],#keys .key-row button:active{background:var(--accent);color:white}
+}
+@media(max-width:760px) and (prefers-reduced-transparency:reduce), (max-width:760px) and (prefers-contrast:more){
+  #keys{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
+  #keys .key-row button,#keys .key-row button[data-special],#keys .key-row button[data-mod],.tools button{background:var(--panel);border-color:var(--control)}
+  #keys .key-row button[aria-pressed="true"],#keys .key-row button:active{background:var(--accent);color:white}
+}
+.window-title{display:flex;align-items:center;min-width:0}.traffic-lights{display:none}
+@media(min-width:900px){
+  main{width:min(1060px,calc(100% - 2rem));height:min(940px,calc(100dvh - 2rem));margin:1rem auto;padding:.55rem .8rem .75rem;background:var(--panel);border:1px solid var(--line);border-radius:1.2rem;box-shadow:0 16px 50px #20375822}
+  .bar{min-height:49px;padding-inline:.35rem}
+  .window-title{gap:1rem}
+  .traffic-lights{display:flex;gap:7px}
+  .traffic-lights i{width:11px;height:11px;border-radius:50%;background:#ff5f57;border:1px solid #0002}
+  .traffic-lights i:nth-child(2){background:#ffbd2e}.traffic-lights i:nth-child(3){background:#28c840}
+}
+@media(max-width:760px){
+  .window-title{gap:6px}
+  .traffic-lights{display:flex;flex:none;gap:3px}
+  .traffic-lights i{width:7px;height:7px;border-radius:50%;background:#ff5f57;border:1px solid #0001}
+  .traffic-lights i:nth-child(2){background:#ffbd2e}.traffic-lights i:nth-child(3){background:#28c840}
+}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tools .icon-action{display:inline-grid;place-items:center;min-width:29px;padding-inline:.35rem;color:var(--accent)}
+.key-row button.symbol-key{font-size:clamp(.85rem,2.7vw,1.12rem);line-height:1}
+@media(prefers-reduced-transparency:no-preference) and (prefers-contrast:no-preference){
+  #keys{background:linear-gradient(160deg,#ffffffa8,#e6efff80);-webkit-backdrop-filter:blur(9px) saturate(1.18);backdrop-filter:blur(9px) saturate(1.18)}
+  #keys .key-row button,.tools button{background:linear-gradient(165deg,#ffffff68,#e2ecff24);border-color:#a8b6cf;box-shadow:inset 0 1px 0 #ffffffb8}
+  #keys .key-row button[data-special],#keys .key-row button[data-mod]{background:linear-gradient(165deg,#ffffff58,#cfddff27)}
+  #keys .key-row button[aria-pressed="true"],#keys .key-row button:active,.tools button:active{background:var(--accent);color:white}
+  .tools input{background:#ffffff70;border-color:#a8b6cf}
+}
+
+/* The colored window dots sit inside the terminal and not in the site header. */
+.terminal-window{display:grid;grid-template-rows:20px minmax(0,1fr);min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:.9rem;background:var(--panel)}
+.terminal-window-bar{display:flex;align-items:center;padding-inline:.55rem;border-bottom:1px solid var(--line);background:linear-gradient(#fff,#f0f3fa)}
+.terminal-window-bar .traffic-lights{position:static;display:flex;gap:5px}
+.terminal-window-bar .traffic-lights i{width:8px;height:8px;border-radius:50%;background:#ff5f57;border:1px solid #0002}
+.terminal-window-bar .traffic-lights i:nth-child(2){background:#ffbd2e}.terminal-window-bar .traffic-lights i:nth-child(3){background:#28c840}
+.terminal-window #screen{border:0;border-radius:0}
+@media(min-width:900px){
+  .terminal-window{grid-template-rows:25px minmax(0,1fr)}
+  .terminal-window-bar .traffic-lights i{width:11px;height:11px}
+}
+/* Neutral gray glass for controls and the terminal frame, with a white page perimeter. */
+.terminal-window{grid-template-rows:36px minmax(0,1fr);background:#f7f7f8;border-color:#d2d2d7}
+.terminal-window-bar{display:grid;grid-template-columns:minmax(38px,1fr) auto minmax(38px,1fr);justify-items:start;background:linear-gradient(170deg,#ffffffba,#d9dadebd);border-color:#d2d2d7}
+.terminal-window-bar .wordmark{grid-column:2;justify-self:center}
+.terminal-window #screen{background:#f7f7f8}
+#keys{background:linear-gradient(160deg,#f8f8fab8,#d8d8deb3);border-color:#c4c4cb}
+#keys .key-row button,.tools button{background:linear-gradient(165deg,#ffffffa1,#c9c9d26e);border-color:#adaeb6;box-shadow:inset 0 1px 0 #ffffffbf}
+#keys .key-row button[data-special],#keys .key-row button[data-mod]{background:linear-gradient(165deg,#ffffffa1,#c9c9d26e);color:var(--ink)}
+.tools .icon-action{color:var(--ink)}
+.tools input{background:linear-gradient(165deg,#ffffffb5,#dcdce388);border-color:#adaeb6}
+#keys .key-row button[aria-pressed="true"],#keys .key-row button:active,.tools button:active{background:#55565e;color:#fff}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  .terminal-window-bar,#keys{background:#eeeff1}
+  #keys .key-row button,#keys .key-row button[data-special],#keys .key-row button[data-mod],.tools button,.tools input{background:#fafafa;border-color:#777983}
+  #keys .key-row button[aria-pressed="true"],#keys .key-row button:active,.tools button:active{background:#55565e;color:#fff}
+}
+.terminal-window{grid-template-rows:19px minmax(0,1fr)}
+.terminal-window-bar{display:flex;align-items:center}
+.terminal-window-bar .traffic-symbols{display:flex;gap:7px;color:#62646e}
+.traffic-symbols svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:900px){
+  .terminal-window{grid-template-rows:23px minmax(0,1fr)}
+  .traffic-symbols svg{width:12px;height:12px}
+}
+.traffic-symbols svg{border-radius:50%;stroke-width:.85;color:#5b1617;background:#ff5f57;box-shadow:inset 0 0 0 1px #0001}
+.traffic-symbols svg:nth-child(2){color:#694200;background:#ffbd2e}
+.traffic-symbols svg:nth-child(3){color:#13491d;background:#28c840}
+
+.terminal-window-bar .traffic-symbols svg path{display:none}
+.key-row button{font-size:clamp(.803rem,2.255vw,1.056rem);line-height:1}
+.key-row button.symbol-key{font-size:clamp(1.001rem,3.135vw,1.298rem)}
+.key-row button.letter-key{font-size:clamp(.955rem,2.68vw,1.255rem);font-weight:700;line-height:1}
+/* Size each legend to the key's usable width, not to the page width. */
+.key-row button{container-type:inline-size}
+.key-row .key-legend{display:inline-block;vertical-align:middle;line-height:1;max-width:100%}
+.key-row [data-legend="1"] .key-legend{font-size:min(21px,94cqw)}
+.key-row [data-legend="2"] .key-legend{font-size:min(18px,71cqw)}
+.key-row [data-legend="3"] .key-legend{font-size:min(16px,49cqw)}
+.key-row [data-legend="4"] .key-legend{font-size:min(16px,32cqw)}
+.key-row [data-delete-key] .key-legend{font-size:min(24px,91cqw)}
+@media(max-width:480px){
+  .key-row [data-legend="1"] .key-legend{font-size:min(18px,94cqw)}
+  .key-row [data-legend="2"] .key-legend{font-size:min(15px,71cqw)}
+  .key-row [data-legend="3"] .key-legend{font-size:min(14px,49cqw)}
+  .key-row [data-legend="4"] .key-legend{font-size:min(14px,32cqw)}
+  .key-row [data-delete-key] .key-legend{font-size:min(20px,91cqw)}
+}
+.key-row button.letter-key .key-legend{font-size:clamp(.955rem,2.68vw,1.255rem)}
+.key-row [data-delete-key] .key-legend svg{display:block;width:min(24px,85cqw);height:min(18px,66cqw);fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+/* iPhone-style keycaps with wider modifiers, and a narrow row of console shortcuts. */
+#keys{gap:.2rem;padding:.3rem;background:linear-gradient(145deg,#f8f8fbd4,#dbdce4b8);border-color:#c2c3cc;box-shadow:inset 0 1px 0 #fff,0 3px 13px #15182010}
+#keys .key-row{--key-gap:.22rem;gap:var(--key-gap);justify-content:center}
+#keys .key-row button{flex:var(--weight,1) 0 0;min-width:0;position:relative;display:grid;place-items:center;padding:0 .05rem;border-color:#bfc0c9;border-radius:.42rem;background:linear-gradient(164deg,#ffffffe8,#ececf4b0);color:#20222b;box-shadow:inset 0 1px 0 #fff9,0 1px 0 #a6a7b56b;white-space:nowrap}
+#keys .key-row .key-legend{font:600 clamp(.81rem,2.48vw,1.08rem)/1 system-ui;max-width:none;min-width:0;justify-self:center}
+#keys .key-row button.letter-key .key-legend{font-size:clamp(.955rem,2.68vw,1.255rem);font-weight:560}
+#keys .key-row .key-legend svg{width:1.22em;height:1.02em}
+#keys .key-row button[data-special],#keys .key-row button[data-mod]{background:linear-gradient(164deg,#ffffffa8,#d8d9e5ab);color:#343747}
+#keys .key-row button[aria-pressed="true"],#keys .key-row button:active{background:#515568;color:#fff}
+#keys .key-row.utilities{overflow:visible;justify-content:center}
+#keys .key-row.utilities button{min-width:0;background:linear-gradient(164deg,#f8f9fbea,#dbdce6bd)}
+#keys .key-row.utilities .key-legend{font-size:clamp(.61rem,2.02vw,.83rem);font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+#keys .key-row:nth-child(4){padding-inline:clamp(.16rem,1.7vw,.75rem)}
+#keys .key-row:nth-child(7) button{background:linear-gradient(164deg,#f5f5f9c2,#e1e1ebba);box-shadow:inset 0 1px 0 #fff9}
+#keys .key-row.utilities button:active,#keys .key-row:nth-child(7) button:active{background:#515568;color:#fff}
+@media(max-width:480px){#keys{padding:3px;gap:2px}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  #keys{background:#eeeff3}
+  #keys .key-row button,#keys .key-row button[data-special],#keys .key-row button[data-mod],#keys .key-row.utilities button,#keys .key-row:nth-child(7) button{background:#fafafa;border-color:#777983}
+  #keys .key-row button[aria-pressed="true"],#keys .key-row button:active,#keys .key-row.utilities button:active,#keys .key-row:nth-child(7) button:active{background:#515568;color:#fff}
+}
+/* Dark gray Safari-like glass, kept separate from the light page. */
+#keys .key-row button,#keys .key-row button[data-special],#keys .key-row button[data-mod],#keys .key-row.utilities button,#keys .key-row:nth-child(7) button,.tools button,.tools input{
+  color:#fff;background:linear-gradient(160deg,rgba(55,58,66,.82),rgba(62,65,74,.73));border-color:#565961;border-radius:.48rem;
+  box-shadow:inset 0 1px 0 #ffffff38,0 1px 2px #15182024
+}
+#keys .key-row button[data-mod],#keys .key-row button[data-delete-key]{background:linear-gradient(160deg,rgba(36,39,47,.86),rgba(53,57,65,.77))}
+.tools .icon-action{color:#fff}
+.tools input{caret-color:#fff}.tools input::placeholder{color:#f3f4f8;opacity:1}
+#keys .key-row button:active,#keys .key-row button[aria-pressed="true"],#keys .key-row.utilities button:active,#keys .key-row:nth-child(7) button:active,.tools button:active{background:#282c35;color:#fff}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  #keys .key-row button,#keys .key-row button[data-special],#keys .key-row button[data-mod],#keys .key-row.utilities button,#keys .key-row:nth-child(7) button,.tools button,.tools input{background:#4b4e57;border-color:#30333b}
+}
