@@ -85,7 +85,13 @@ id("paste-insert").addEventListener("click", () => {
   else pasteDialog.close();
 });
 pasteDialog.addEventListener("close", () => { pasteValue.value = ""; });
-const keyboard = mountKeyboard(id("keys"), data => send("0", data), {
+const keys = id("keys");
+const keyboardToggle = id("keyboard-toggle");
+keyboardToggle.addEventListener("click", () => {
+  keys.hidden = !keys.hidden;
+  keyboardToggle.setAttribute("aria-expanded", String(!keys.hidden));
+});
+const keyboard = mountKeyboard(keys, data => send("0", data), {
   async copy() {
     const selected = terminal.getSelection();
     try { if (selected) await navigator.clipboard.writeText(selected); } catch { /* Native copy remains available. */ }
