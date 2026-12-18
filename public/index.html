@@ -915,7 +915,8 @@ main {
   #workspace-tabs [data-workspace-close]:not([hidden]){min-width:28px;padding:0 .2rem;font-size:1rem}
   #workspace-tabs [data-workspace-close][hidden]{display:none}
   #workspace-tabs button:focus-visible{outline:2px solid var(--accent,#265adc);outline-offset:-2px}
-  #workspace-tabs [data-workspace-add]{min-width:30px;font-size:1.05rem}
+  #workspace-tabs [data-workspace-add]{min-width:30px;font-size:.875rem}
+  #workspace-tabs [data-workspace-add]::before{box-sizing:border-box;inset-inline:0;margin-inline:auto;width:22px;height:20px;border-radius:6px}
   #workspace-tabs [data-workspace-status]:not([hidden]){position:absolute;inset-block-start:calc(var(--workspace-track-height) + 1px);inset-inline-end:5px;z-index:6;max-width:calc(100% - 10px);background:#fff6f4;color:#77251b;padding:.25rem .43rem;border:1px solid #d7877c;border-radius:5px;font-size:.73rem;pointer-events:none}
   .terminal-window-bar:has([data-workspace-status]:not([hidden])){position:relative;z-index:2}
   @media (pointer:coarse){
