@@ -269,7 +269,7 @@ main {
 @media(max-width:600px){
   #keys .mobile-keys .key-row button.letter-key .key-legend,
   #keys .mobile-keys .mobile-numbers .key-row:first-child button .key-legend{
-    font:500 clamp(21px,6.45vw,27px)/1 -apple-system,system-ui,sans-serif;
+    font:500 min(calc(clamp(21px,6.45vw,27px) * var(--keyboard-size,1)),96cqw)/1 -apple-system,system-ui,sans-serif;
     font-variant-numeric:lining-nums;
   }
 }
@@ -277,7 +277,7 @@ main {
 /* Match the portfolio masthead; keep glass treatment below the wordmark. */
 .bar{
   min-height:73px;
-  background:#f5f3ed;
+  background:#fff;
   color:#151820;
   border-bottom:1px solid #d4d3ca;
   -webkit-backdrop-filter:none;
@@ -295,3 +295,16 @@ main {
     padding-inline:max(18px,env(safe-area-inset-left,0px)) max(18px,env(safe-area-inset-right,0px));
   }
 }
+
+#settings-dialog{width:min(25rem,calc(100vw - 1.25rem));max-width:none;padding:1rem;border:1px solid var(--glass-rim);border-radius:.9rem;color:var(--ink);background:#fff;box-shadow:0 12px 40px #15182035}
+#settings-dialog::backdrop{background:#15182055}
+#settings-dialog h2{margin:0 0 .75rem;font-size:1.1rem}
+#settings-dialog form{display:grid;gap:.65rem}
+#settings-dialog .setting-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.4rem;min-height:36px}
+#settings-dialog select{font:inherit;color:inherit;border:1px solid var(--glass-rim);border-radius:.45rem;padding:.35rem .45rem;min-height:40px}
+#settings-dialog input[type="range"]{grid-column:1/-1;min-height:32px}
+#settings-dialog input[type="checkbox"]{width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--accent)}
+#settings-dialog small{color:var(--muted)}
+#settings-dialog .settings-actions{display:flex;justify-content:space-between;gap:.4rem;margin-top:.25rem}
+#settings-dialog :is(button,select){background:var(--glass-fill);box-shadow:var(--glass-depth)}
+#settings-dialog output{font-variant-numeric:tabular-nums}
