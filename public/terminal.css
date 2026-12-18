@@ -1,5 +1,5 @@
 :root{color-scheme:light;--base:#f8f9fc;--panel:#fff;--surface:#f0f3fa;--line:#dce2ed;--control:#a3aec0;--ink:#151820;--muted:#4e5663;--accent:#2449e8;--selected:#e7ecff;--green:#186548;background:var(--base);color:var(--ink);font:15px system-ui,sans-serif}
-*{box-sizing:border-box}body{margin:0}main{max-width:1600px;margin:auto;height:100dvh;min-height:28rem;display:grid;grid-template-rows:auto auto minmax(6rem,1fr) auto;gap:.4rem;padding:max(.6rem,env(safe-area-inset-top)) max(.65rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)) max(.65rem,env(safe-area-inset-left))}
+*{box-sizing:border-box}body{margin:0}main{max-width:1600px;margin:auto;height:100dvh;min-height:28rem;display:grid;grid-template-rows:auto minmax(6rem,1fr) auto;gap:.4rem;padding:max(.6rem,env(safe-area-inset-top)) max(.65rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)) max(.65rem,env(safe-area-inset-left))}
 .bar,.tools,.brand{display:flex;align-items:center;gap:.45rem}
 .bar{justify-content:space-between;min-height:56px;padding:.35rem clamp(.65rem,3vw,1rem);background:var(--panel);border-bottom:1px solid #d4d3ca}
 .brand{min-width:0;gap:clamp(.4rem,2vw,.75rem);white-space:nowrap}.wordmark{font:850 26px/1 system-ui,sans-serif;letter-spacing:-.09em}.wordmark span{color:var(--accent)}.brand-sub{font:600 11px/1 ui-monospace,monospace;letter-spacing:.09em;border-left:1px solid #d4d3ca;padding-left:clamp(.4rem,2vw,.75rem)}h1{font-size:.83rem;color:var(--muted);font-weight:600;margin:0}
@@ -72,18 +72,18 @@ button,input{font:inherit;color:inherit;border:1px solid var(--control);backgrou
 }
 
 /* The colored window dots sit inside the terminal and not in the site header. */
-.terminal-window{display:grid;grid-template-rows:20px minmax(0,1fr);min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:.9rem;background:var(--panel)}
+.terminal-window{display:grid;grid-template-rows:20px auto minmax(0,1fr);min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:.9rem;background:var(--panel)}
 .terminal-window-bar{display:flex;align-items:center;padding-inline:.55rem;border-bottom:1px solid var(--line);background:linear-gradient(#fff,#f0f3fa)}
 .terminal-window-bar .traffic-lights{position:static;display:flex;gap:5px}
 .terminal-window-bar .traffic-lights i{width:8px;height:8px;border-radius:50%;background:#ff5f57;border:1px solid #0002}
 .terminal-window-bar .traffic-lights i:nth-child(2){background:#ffbd2e}.terminal-window-bar .traffic-lights i:nth-child(3){background:#28c840}
 .terminal-window #screen{border:0;border-radius:0}
 @media(min-width:900px){
-  .terminal-window{grid-template-rows:25px minmax(0,1fr)}
+  .terminal-window{grid-template-rows:25px auto minmax(0,1fr)}
   .terminal-window-bar .traffic-lights i{width:11px;height:11px}
 }
 /* Neutral gray glass for controls and the terminal frame, with a white page perimeter. */
-.terminal-window{grid-template-rows:36px minmax(0,1fr);background:#f7f7f8;border-color:#d2d2d7}
+.terminal-window{grid-template-rows:36px auto minmax(0,1fr);background:#f7f7f8;border-color:#d2d2d7}
 .terminal-window-bar{display:grid;grid-template-columns:minmax(38px,1fr) auto minmax(38px,1fr);justify-items:start;background:linear-gradient(170deg,#ffffffba,#d9dadebd);border-color:#d2d2d7}
 .terminal-window-bar .wordmark{grid-column:2;justify-self:center}
 .terminal-window #screen{background:#f7f7f8}
@@ -98,12 +98,12 @@ button,input{font:inherit;color:inherit;border:1px solid var(--control);backgrou
   #keys .key-row button,#keys .key-row button[data-special],#keys .key-row button[data-mod],.tools button,.tools input{background:#fafafa;border-color:#777983}
   #keys .key-row button[aria-pressed="true"],#keys .key-row button:active,.tools button:active{background:#55565e;color:#fff}
 }
-.terminal-window{grid-template-rows:19px minmax(0,1fr)}
+.terminal-window{grid-template-rows:19px auto minmax(0,1fr)}
 .terminal-window-bar{display:flex;align-items:center}
 .terminal-window-bar .traffic-symbols{display:flex;gap:7px;color:#62646e}
 .traffic-symbols svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
 @media(min-width:900px){
-  .terminal-window{grid-template-rows:23px minmax(0,1fr)}
+  .terminal-window{grid-template-rows:23px auto minmax(0,1fr)}
   .traffic-symbols svg{width:12px;height:12px}
 }
 .traffic-symbols svg{border-radius:50%;stroke-width:.85;color:#5b1617;background:#ff5f57;box-shadow:inset 0 0 0 1px #0001}
@@ -216,7 +216,7 @@ main{
 #keys .desktop-keys,#keys .mobile-letters,#keys .mobile-numbers{display:grid;gap:inherit;min-width:0}
 #keys .mobile-keys,#keys .console-back{display:none}
 @media(max-width:600px){
-  main{grid-template-rows:auto auto minmax(4.5rem,1fr) auto}
+  main{grid-template-rows:auto minmax(4.5rem,1fr) auto}
   #keys{--touch-height:clamp(41px,6.35dvh,53px);padding:5px 4px 7px;gap:6px}
   #keys .desktop-keys,#keys .mobile-letters,#keys .mobile-numbers{display:none}
   #keys .mobile-keys{display:grid;gap:inherit}
@@ -434,20 +434,85 @@ main {
   .tools button:not(:disabled):active{color:HighlightText;border-color:Highlight;background:Highlight;box-shadow:none}
 }
 
-/* Keep the toolbar search compact without squeezing the action buttons. */
-.tools > #find{
-  flex:0 1 11rem;
-  max-inline-size:11rem;
+/* In-window command ribbon: shared glass strip, compact icon groups. */
+.terminal-window > .tools {
+  --tool-size:2.2rem;
+  gap:.5rem;
+  flex-wrap:wrap;
+  justify-content:flex-start;
+  padding:3px .45rem;
+  border-block-end:1px solid var(--line);
+  border-radius:0;
+  background:linear-gradient(180deg,#ffffffa6,#e2e3e8bd);
+  box-shadow:inset 0 1px #fff;
+}
+.tools .tool-cluster {
+  display:flex;
+  align-items:center;
+  gap:2px;
+  flex:none;
+  min-width:0;
+}
+.tools .tool-find {flex:0 1 auto}
+.tools .tool-find + .tool-cluster {
+  border-inline-start:1px solid #7375863d;
+  padding-inline-start:.4rem;
+}
+.tools .tool-cluster button,.tools .tool-cluster button.icon-action {
+  display:inline-grid;
+  place-items:center;
+  flex:none;
+  inline-size:var(--tool-size);
   min-inline-size:0;
+  min-block-size:var(--tool-size);
+  border-radius:7px;
+  padding:0;
+  background:transparent;
+  box-shadow:none;
 }
-.tools > button{flex:0 0 auto}
+.tools .tool-cluster button:not(:disabled):active {
+  background:#dfe2eb;
+  box-shadow:inset 0 1px 3px #25293929;
+}
+.tools .tool-cluster button svg {inline-size:17px;block-size:17px}
+.tools .tool-cluster button:focus-visible,.tools #query:focus-visible {outline-offset:-2px}
+.tools #find {
+  position:relative;
+  flex:0 1 10rem;
+  min-inline-size:4.1rem;
+  max-inline-size:10rem;
+}
+.tools #find svg {
+  position:absolute;
+  inset-inline-start:7px;
+  inset-block-start:50%;
+  transform:translateY(-50%);
+  inline-size:13px;
+  block-size:13px;
+  color:#4e515b;
+  pointer-events:none;
+}
+.tools #find #query {
+  padding-inline-start:23px;
+  min-block-size:var(--tool-size);
+  font-size:16px;
+}
 @media(max-width:480px){
-  .tools > #find{flex-basis:8rem;max-inline-size:8rem}
+  .terminal-window > .tools {--tool-size:2rem;gap:.3rem;padding:3px .3rem}
+  .tools #find {flex-basis:6.25rem;max-inline-size:6.25rem}
+  .tools .tool-find + .tool-cluster {padding-inline-start:.25rem}
 }
-@media(max-width:320px){
-  .tools > #find{flex-basis:6rem}
+@media(max-width:350px){
+  .terminal-window > .tools {--tool-size:1.875rem;gap:.2rem;padding-inline:.2rem}
+  .tools #find {flex-basis:4.25rem}
 }
-@media(max-width:300px){
-  .tools{flex-wrap:wrap}
-  .tools > #find{flex-basis:5rem}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  .terminal-window > .tools {background:#f1f1f3;box-shadow:none}
+  .tools .tool-cluster button,.tools .tool-cluster button.icon-action {background:#fff}
+}
+@media (forced-colors:active){
+  .terminal-window > .tools,.tools .tool-cluster button,.tools .tool-cluster button.icon-action {background:Canvas;color:CanvasText;box-shadow:none}
+  .tools .tool-cluster button:not(:disabled):active {background:Highlight;color:HighlightText}
+  .tools #find svg {color:CanvasText}
+  .tools .tool-find + .tool-cluster {border-color:CanvasText}
 }
