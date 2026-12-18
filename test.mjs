@@ -147,8 +147,8 @@ console.log("Phone keyboard symbols and arrows passed.");
 
 {
   // Exercise the compact strip without a browser or authentication fixture.
-  const create = () => ({
-    dataset:{}, attrs:{}, children:[], listeners:{}, hidden:true, textContent:"",
+  const create = (tagName) => ({
+    tagName, dataset:{}, attrs:{}, children:[], listeners:{}, hidden:true, textContent:"",
     setAttribute(name,value){this.attrs[name]=value;},
     addEventListener(name,listener){this.listeners[name]=listener;},
     replaceChildren(...children){this.children=children;},
@@ -180,6 +180,13 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(strip.hidden,false);
   assert.deepEqual(list.children.map(b=>b.children[0].textContent),["Tab 1","Tab 2"]);
   assert.equal(list.children[0].children[0].attrs["aria-pressed"],"true");
+  for (const pill of list.children) {
+    assert.equal(pill.tagName,"span");
+    assert.equal(pill.className,"workspace-tab");
+    assert.deepEqual(pill.children.map(button=>[button.tagName,button.type]),[["button","button"],["button","button"]]);
+    assert.ok(pill.children.every(button=>button.children.length===0),"no nested interactive elements");
+    assert.equal(pill.listeners.click,undefined,"pill must not intercept close clicks");
+  }
   assert.equal(add.attrs["aria-disabled"],"false");
   timer(); assert.equal(requests.length,2);
   add.listeners.click(); add.listeners.click();
@@ -207,9 +214,10 @@ console.log("Phone keyboard symbols and arrows passed.");
   add.listeners.click();
   assert.equal(status.textContent,"Tab limit reached.");
   assert.equal(requests.length,4);
-  const close = list.children[1].children[1];
+  // Close the inactive tab directly; the close control must never select it.
+  const close = list.children[0].children[1];
   assert.equal(close.hidden,false);
-  assert.equal(close.attrs["aria-label"],"Close Tab 2");
+  assert.equal(close.attrs["aria-label"],"Close Tab 1");
   close.listeners.click();
   assert.match(closePrompt,/Any jobs running in this tab will be terminated/);
   assert.equal(requests.length,4,"cancelled confirmation sends no request");
@@ -218,9 +226,9 @@ console.log("Phone keyboard symbols and arrows passed.");
   close.listeners.click();
   assert.equal(requests[4].url,"/workspace-tabs/close");
   assert.equal(requests[4].opts.referrerPolicy,"origin");
-  assert.equal(requests[4].opts.headers["X-Osher-Window"],"@2");
+  assert.equal(requests[4].opts.headers["X-Osher-Window"],"@1");
   assert.equal(requests[4].opts.body,undefined);
-  requests[4].resolve(ok({next:[tabs[0]]})); await tick();
+  requests[4].resolve(ok({next:[{...tabs[1],active:true}]})); await tick();
   assert.equal(list.children[0].children[0].focused,true);
   assert.equal(list.children[0].children[1].hidden,true);
   list.children[0].children[1].listeners.click();
