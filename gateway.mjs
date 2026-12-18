@@ -30,7 +30,10 @@ const files = new Map([
   ["/vendor/addon-search.mjs",["node_modules/@xterm/addon-search/lib/addon-search.mjs","application/javascript"]],
 ]);
 let active=0;
-let stopping=false;
+let stopping=false,serverClosed=false,trafficClosed=false;
+function finalizeTraffic(){
+  if(stopping && serverClosed && active===0 && !trafficClosed){trafficClosed=true;void traffic.stop();}
+}
 const access = req => req.headers.host === host && check(req.headers["cf-access-jwt-assertion"]);
 const server = createServer({headersTimeout:5000,requestTimeout:8000,maxHeaderSize:16384},async(req,res)=>{
   const start=performance.now();
@@ -85,6 +88,7 @@ server.on("upgrade",async(req,socket,head)=>{
       done=true; active--; queue=[]; clearInterval(pinger); clearTimeout(expiry);
       traffic.completed(performance.now()-upgraded,fault || (code===1006 && !stopping));
       if(tty.readyState<2) tty.terminate();
+      finalizeTraffic();
     };
     const pinger=setInterval(()=>{ if(!alive) return client.terminate(); alive=false; client.ping(); },15000);
     const expiry=setTimeout(()=>client.close(4401,"Access session expired"), Math.min(identity.expires-Date.now(), 2**31-1));
@@ -111,5 +115,5 @@ if (lstatSync(listen,{throwIfNoEntry:false})) throw new Error("Gateway socket al
 process.umask(0o077);
 const traffic=configuredTrafficMetrics(()=>active);
 server.listen(listen,()=>chmodSync(listen,0o600));
-const stop=()=>{ if(stopping)return; stopping=true; server.close(()=>void traffic.stop()); for(const c of wss.clients)c.terminate(); try{unlinkSync(listen);}catch{} };
+const stop=()=>{ if(stopping)return; stopping=true; server.close(()=>{serverClosed=true;finalizeTraffic();}); for(const c of wss.clients)c.terminate(); try{unlinkSync(listen);}catch{} };
 process.on("SIGTERM",stop); process.on("SIGINT",stop);
