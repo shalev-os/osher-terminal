@@ -6,6 +6,10 @@
 - Verify unauthenticated requests fail, the authenticated browser connects, and a reconnect returns to the same tmux session. Test Safari returning from the background on an actual iPhone.
 - Use an existing independent maintenance session for rollback. Do not store credentials in the repository or use a production shell in CI.
 
+## Shell and session migration
+
+The PTY launcher creates or reattaches the existing same-user tmux session and uses interactive `/bin/bash` for a new session. It does not replace already running shells or jobs. Retain the current socket and configured `OSHER_TERMINAL_SESSION` while staging a reviewed launcher update. Verify Bash in an isolated test session and verify the live browser rejoins the existing session; never destroy the tmux server to test a new shell. Preserve old dotfiles/history and let running jobs drain before removing a former shell package. Back up the launcher independently so it can be restored without touching live sessions.
+
 ## Opt-in workspace tabs
 The web tab strip is off by default. With `OSHER_WORKSPACE_TABS=1`, the existing Access-protected gateway can list, open or select windows of the existing `osher-web` tmux session. The dedicated `osher-web-admin` socket must already be owned by the same non-root UID at `/tmp/tmux-<uid>/osher-web-admin`. It never starts another session, transmits terminal input, accepts shell arguments, closes a window, or selects another session. New windows run ordinary interactive Bash as the tmux UID, not the authority of an existing root shell. Displayed window numbers come from tmux. Up to eight windows can be created using this UI; older and externally created windows remain accessible. Switching is shared by browser clients attached to the same session, while the work inside each window continues separately. Close an idle workspace by exiting its shell normally; there is deliberately no destructive close button.
  
