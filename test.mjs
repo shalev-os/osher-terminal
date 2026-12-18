@@ -1,22 +1,55 @@
 import assert from 'node:assert/strict';
 import {resilientConnection,setupWorkspaceTabs} from './public/connection.mjs';
 let clock=0, visible=true, online=true, serial=0, restores=0;
-const queue=new Map(), wires=[];
+const queue=new Map(), wires=[], statuses=[];
 const c=resilientConnection({
- connect(cb) { const wire={readyState:0,close(){this.readyState=3;cb.closed(1000);},success(){this.readyState=1;cb.opened();},drop(code){this.readyState=3;cb.closed(code);}};wires.push(wire);return wire;},
- visible:()=>visible,online:()=>online,now:()=>clock,set(cb){queue.set(++serial,cb);return serial;},clear:id=>queue.delete(id),
- status(){},restored(){restores++},stopped(){},
+ connect(cb) {
+   const wire={readyState:0,close(){this.readyState=3;cb.closed(1000);},success(){this.readyState=1;cb.opened();},output(){return cb.received();},drop(code){this.readyState=3;cb.closed(code);}};
+   wires.push(wire);return wire;
+ },
+ visible:()=>visible,online:()=>online,now:()=>clock,set(cb,ms){queue.set(++serial,{cb,ms});return serial;},clear:id=>queue.delete(id),
+ status(...args){statuses.push(args);},restored(){restores++},stopped(){},
 });
-c.start();wires[0].success();assert.equal(restores,1);
+function next(ms) {
+  assert.equal(queue.size,1);
+  const [[id, timer]] = queue;
+  assert.equal(timer.ms,ms);
+  queue.delete(id);
+  timer.cb();
+}
+function pending(wire) {
+  wire.success();
+  assert.deepEqual(statuses.at(-1),["Opening terminal…",false]);
+  assert.equal(c.socket,undefined);
+}
+function live(wire) {
+  assert.equal(wire.output(),true);
+  assert.deepEqual(statuses.at(-1),["Connected",true]);
+  assert.equal(c.socket,wire);
+  assert.equal(queue.size,0);
+}
+c.start();pending(wires[0]);assert.equal(restores,1);live(wires[0]);
 visible=false;c.background();wires[0].drop(1006);assert.equal(queue.size,0);
-clock=15000;visible=true;c.foreground();assert.equal(wires.length,2);wires[1].success();assert.equal(restores,2);
-visible=false;c.background();clock+=13000;visible=true;c.foreground();assert.equal(wires.length,3);wires[2].success();assert.equal(restores,3);
+clock=15000;visible=true;c.foreground();assert.equal(wires.length,2);pending(wires[1]);assert.equal(restores,2);live(wires[1]);
+visible=false;c.background();clock+=13000;visible=true;c.foreground();assert.equal(wires.length,3);assert.equal(wires[1].output(),false);
+pending(wires[2]);assert.equal(restores,3);live(wires[2]);
 wires[2].drop(1008);c.foreground();assert.equal(wires.length,3);assert.equal(queue.size,0);
-c.manual();assert.equal(wires.length,4);wires[3].success();
+assert.deepEqual(statuses.at(-1),["Reload to sign in",false,true]);
+c.manual();assert.equal(wires.length,4);pending(wires[3]);live(wires[3]);
 online=false;c.offline();assert.equal(c.socket,undefined);assert.equal(queue.size,0);
 online=true;c.online();assert.equal(wires.length,5);
+wires[4].drop(1006);next(350);
+pending(wires[5]);next(8000);assert.equal(wires[5].output(),false);
+next(900);wires[6].drop(1006);
+assert.deepEqual(statuses.at(-1),["Reload to reconnect",false,true]);
+assert.equal(queue.size,0);
+online=false;c.offline();online=true;c.online();
+assert.deepEqual(statuses.at(-1),["Reload to reconnect",false,true]);
+assert.equal(wires.length,7);
+c.manual();pending(wires[7]);live(wires[7]);
+wires[7].drop(1006);next(350);pending(wires[8]);live(wires[8]);
 c.stop();assert.equal(queue.size,0);assert.equal(c.socket,undefined);
-console.log('Foreground resume, hidden pause, stale open socket, auth denial, offline recovery passed.');
+console.log('Transport vs shell readiness, watchdog, bounded Access reload, foreground resume, and offline recovery passed.');
 
 import { mountKeyboard, bindKeyRepeat } from "./public/connection.mjs";
 class Element {
