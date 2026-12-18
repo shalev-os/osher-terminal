@@ -366,7 +366,7 @@ main {
   .tools button:not(:disabled):active{color:#111;background:#dadae0;border-color:#464650;box-shadow:none}
 }
 
-/* Airy satin rail: a continuous glass surface and individual pill controls.
+/* Airy satin rail: a continuous glass surface and soft rectangular controls.
    Scoped to the toolbar so the masthead and keyboard keep their own materials. */
 .tools{
   border-radius:999px;
@@ -378,7 +378,7 @@ main {
 }
 .tools button,
 .tools button.icon-action{
-  border-radius:999px;
+  border-radius:8px;
   border-color:transparent;
   color:#171719;
   background:
