@@ -499,12 +499,12 @@ main {
 }
 @media(max-width:480px){
   .terminal-window > .tools {--tool-size:2rem;gap:.3rem;padding:3px .3rem}
-  .tools #find {flex-basis:7.25rem;max-inline-size:7.25rem}
+  .tools #find {flex-basis:6.25rem;max-inline-size:6.25rem}
   .tools .tool-find + .tool-cluster {padding-inline-start:.25rem}
 }
 @media(max-width:350px){
-  .terminal-window > .tools {gap:.2rem;padding-inline:.2rem}
-  .tools #find {flex-basis:4.55rem}
+  .terminal-window > .tools {--tool-size:1.875rem;gap:.2rem;padding-inline:.2rem}
+  .tools #find {flex-basis:4.25rem}
 }
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
   .terminal-window > .tools {background:#f1f1f3;box-shadow:none}
