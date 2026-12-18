@@ -324,3 +324,5 @@ main {
   #keys .mobile-hebrew .key-row{direction:ltr}
   #keys .mobile-keys .key-row .language-key .key-legend{font-size:19px}
 }
+
+#keys .key-row .language-key .key-legend svg{display:block;width:20px;height:20px;fill:none;stroke:#000;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}

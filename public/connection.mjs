@@ -227,6 +227,16 @@ export function mountKeyboard(root, send, shortcuts={}) {
         drawing.append(outline);
         legend.replaceChildren(drawing);
       }
+      if (item.layer === "language") {
+        const ns = "http://www.w3.org/2000/svg";
+        const globe = document.createElementNS(ns,"svg");
+        globe.setAttribute("viewBox","0 0 24 24");
+        globe.setAttribute("aria-hidden","true");
+        const outline = document.createElementNS(ns,"path");
+        outline.setAttribute("d","M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2c2.8 2.7 4.2 6 4.2 10S14.8 19.3 12 22c-2.8-2.7-4.2-6-4.2-10S9.2 4.7 12 2Z");
+        globe.append(outline);
+        legend.replaceChildren(globe);
+      }
       button.append(legend);
       if (/^[a-z\u05d0-\u05ea]$/.test(item.label) && item.shifted) button.classList.add("letter-key");
       if (item.layer) { button.classList.add("layer-key"); if (item.layer === "console") button.setAttribute("aria-label","Console keys"); if (item.layer === "language") button.classList.add("language-key"); }
