@@ -146,9 +146,41 @@ try{
   await tap('[data-workspace-id="@3"][data-workspace-close]');
   await eventually(()=>run("document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"third tab closed after confirmation");
   assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"]);
-  await run("document.documentElement.dataset.theme='dark';document.getElementById('query').focus()");
-  const dark=await run("(()=>{const s=getComputedStyle(document.getElementById('query'));return [s.backgroundColor,s.outlineStyle]})()");
-  assert.deepEqual(dark,["rgba(0, 0, 0, 0)","solid"]);
+  const readShell = () => run(`(() => {
+    const bg = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+    const search = document.getElementById("query");
+    return {
+      canvas: bg("html"), body: bg("body"), masthead: bg(".bar"),
+      scheme: getComputedStyle(document.documentElement).colorScheme,
+      chrome: document.querySelector('meta[name="theme-color"]').content,
+      field: getComputedStyle(search).backgroundColor,
+      placeholder: getComputedStyle(search,"::placeholder").color,
+      focus: getComputedStyle(search).outlineStyle
+    };
+  })()`);
+  const light = await readShell();
+  assert.equal(light.canvas,"rgb(255, 255, 255)");
+  assert.equal(light.body,light.canvas);
+  assert.equal(light.masthead,light.canvas);
+  assert.equal(light.chrome,"#ffffff");
+  const choose = async theme => {
+    await run(`(() => {const s=document.getElementById("setting-theme");s.value=${JSON.stringify(theme)};s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  };
+  await choose("dark");
+  await run("document.getElementById('query').focus()");
+  const dark = await readShell();
+  assert.deepEqual(dark,{
+    canvas:"rgb(24, 26, 31)",body:"rgb(24, 26, 31)",masthead:"rgb(24, 26, 31)",scheme:"dark",chrome:"#181a1f",
+    field:"rgba(0, 0, 0, 0)",placeholder:"rgb(176, 185, 200)",focus:"solid"
+  });
+  const luminance = rgb => rgb.map(value => {
+    const v=value/255; return v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4;
+  }).reduce((sum,value,i)=>sum+value*[.2126,.7152,.0722][i],0);
+  const contrast=(luminance(dark.placeholder.match(/\d+/g).map(Number))+.05)/(luminance([52,56,66])+.05);
+  assert(contrast>=4.5);
+  console.log("Dark shell and browser theme hint match; search placeholder contrast ≥",contrast.toFixed(2)+":1");
+  await choose("light");
+  assert.equal((await readShell()).chrome,"#ffffff");
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
     "close/add",layout.close.width+"×"+layout.close.height,layout.add.width+"×"+layout.add.height,
