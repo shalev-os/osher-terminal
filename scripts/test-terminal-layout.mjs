@@ -114,7 +114,7 @@ try{
       pill:style('#workspace-tabs .workspace-tab','::before').height,
       close:rect('[data-workspace-close]'),add:rect('[data-workspace-add]'),
       search:style('#query').backgroundColor,settings:rect('#settings-button svg'),
-      gearStroke:style('#settings-button svg').strokeWidth
+      menuStroke:style('#settings-button svg').strokeWidth
     };
   })()`);
   assert.equal(layout.width,390);
@@ -132,13 +132,70 @@ try{
   assert(layout.close.width>=44 && layout.close.height>=44 && layout.add.width>=44 && layout.add.height>=44);
   assert.equal(layout.search,"rgba(0, 0, 0, 0)");
   assert(layout.settings.width>=16 && layout.settings.width<=18);
-  assert.equal(layout.gearStroke,"1.55px");
+  assert.equal(layout.menuStroke,"1.55px");
 
   async function tap(selector){
     const point=await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     await call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
     await call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   }
+  const menuLayout = () => run(`(() => {
+    const tools = document.querySelector('.tools');
+    const menu = document.querySelector('#settings-button');
+    const reconnect = document.querySelector('#reconnect');
+    const outer = tools.getBoundingClientRect(), rect = menu.getBoundingClientRect();
+    return {
+      iconsFit: [...tools.querySelectorAll('button,#query')].every(el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= outer.left && r.right <= outer.right && r.top >= outer.top && r.bottom <= outer.bottom;
+      }),
+      trailing: outer.right - rect.right < 12 && rect.left >= reconnect.getBoundingClientRect().right,
+      noOverflow: document.documentElement.scrollWidth <= innerWidth,
+      lastButton: tools.querySelector('button:last-child') !== null && [...tools.querySelectorAll('button')].at(-1) === menu,
+      symbol: menu.querySelector('path').getAttribute('d')
+    };
+  })()`);
+  for (const [width,height,mobile] of [[320,660,true],[390,844,true],[844,390,true],[1280,900,false]]) {
+    await call("Emulation.setDeviceMetricsOverride",{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:mobile?2:1,mobile});
+    const current = await menuLayout();
+    assert(current.iconsFit && current.trailing && current.noOverflow && current.lastButton, JSON.stringify({width,...current}));
+    assert.match(current.symbol,/^M4\.5 6\.5h15m-15 5\.5h15m-15 5\.5h15$/);
+  }
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
+  await tap("#settings-button");
+  await eventually(()=>run("document.getElementById('settings-dialog').open"),"settings menu opens by touch");
+  assert.deepEqual(await run(`(() => ({active:document.activeElement.id, open:document.querySelectorAll('#settings-dialog details[open]').length, expanded:document.querySelector('#settings-button').getAttribute('aria-expanded')}))()`),
+    {active:"settings-heading",open:0,expanded:"true"});
+  await tap("#settings-dialog details:first-of-type summary");
+  assert.equal(await run("document.querySelector('#settings-dialog details:first-of-type').open"),true);
+  assert.notEqual(await run("document.activeElement.id"),"setting-face");
+  await tap("#settings-dialog details:nth-of-type(2) summary");
+  assert.equal(await run("document.querySelectorAll('#settings-dialog details[open]').length"),1);
+  await run(`(() => {
+    const spacing = document.getElementById('setting-spacing');
+    spacing.value='1.5';spacing.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await tap("#settings-dialog details:nth-of-type(3) summary");
+  await run(`(() => {
+    const language = document.getElementById('setting-language');
+    language.value='he';language.dispatchEvent(new Event('change',{bubbles:true}));
+    document.getElementById('setting-repeat').click();
+  })()`);
+  assert.equal(await run("document.getElementById('keys').dataset.language"),"he");
+  assert.equal(await run("JSON.parse(localStorage.getItem('osher-terminal-appearance-v1')).repeatBackspace"),false);
+  await tap("#settings-dialog button[value=done]");
+  await eventually(()=>run("!document.getElementById('settings-dialog').open && document.querySelector('#settings-button').getAttribute('aria-expanded')==='false'"),"settings closed by touch");
+  await call("Page.reload");
+  await eventually(()=>run("document.querySelector('#state')?.textContent==='Live' && document.getElementById('keys').dataset.language==='he'"),"language persists after reload");
+  await tap("#settings-button");
+  assert.deepEqual(await run(`(() => ({
+    open:document.querySelectorAll('#settings-dialog details[open]').length,
+    lineSpacing:document.getElementById('setting-spacing').value,
+    repeat:document.getElementById('setting-repeat').checked
+  }))()`),{open:0,lineSpacing:"1.5",repeat:false});
+  await tap("#settings-reset");
+  assert.equal(await run("document.getElementById('keys').dataset.language"),"en");
+  await tap("#settings-dialog button[value=done]");
   await tap("[data-workspace-add]");
   await eventually(()=>run("document.querySelector('[data-workspace-id=\"@3\"][aria-pressed=\"true\"]')!==null"),"new tab selected");
   await tap('[data-workspace-id="@1"]:not([data-workspace-close])');

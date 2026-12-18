@@ -113,7 +113,9 @@ console.log("Phone keyboard symbols and arrows passed.");
   button.disabled = false;
   const queue = new Map();
   let seq = 0, deletes = 0;
+  let enabled = true;
   const repeat = bindKeyRepeat(button,() => deletes++,{
+    enabled: () => enabled,
     schedule(fn,ms) { queue.set(++seq,{fn,ms}); return seq; },
     cancel(id) { queue.delete(id); },
   });
@@ -141,6 +143,10 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(queue.size,0);
   button.listeners.pointerdown(finger);
   repeat.stop();
+  enabled = false;
+  button.listeners.pointerdown(finger);
+  assert.equal(repeat.skipClick({detail:1}),false);
+
   assert.equal(queue.size,0);
   console.log("Backspace tap, hold and cancellation passed.");
 }
