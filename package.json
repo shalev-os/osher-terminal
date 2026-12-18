@@ -5,7 +5,10 @@
   "main": "index.js",
   "scripts": {
     "test": "node test.mjs && node access.test.mjs && node --test paste.test.mjs",
-    "preview": "node demo.cjs"
+    "preview": "node demo.cjs",
+    "build:entrypoint": "node scripts/build-terminal-entrypoint.mjs",
+    "check:entrypoint": "node scripts/build-terminal-entrypoint.mjs --check",
+    "test:layout": "node scripts/test-terminal-layout.mjs"
   },
   "keywords": [],
   "author": "",
