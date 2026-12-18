@@ -27,6 +27,7 @@ class Element {
   attributes = {};
   listeners = {};
   append(...nodes) { this.children.push(...nodes); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   get childElementCount() { return this.children.length; }
   setAttribute(key, value) { this.attributes[key] = value; }
@@ -41,7 +42,8 @@ try {
   const input = [];
   mountKeyboard(root, key => input.push(key)).setReady(true);
   const [back,,mobile] = root.children;
-  const [letters,numbers,arrows] = mobile.children;
+  const [arrows,letters,numbers] = mobile.children;
+  assert.equal(arrows.className,"mobile-navigation");
   const pressArrows = () => arrows.children[0].children.forEach(button => button.click());
   const expected = ["\x1b[D","\x1b[A","\x1b[B","\x1b[C"];
   pressArrows();

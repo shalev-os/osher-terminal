@@ -213,7 +213,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
   navigation.setAttribute("role","group");
   navigation.setAttribute("aria-label","Arrow keys");
   mountRows([arrowKeys],navigation);
-  mobile.append(navigation);
+  mobile.prepend(navigation);
   root.append(back,desktop,mobile);
   paint();
   return {setReady(ready){for (const [,button] of tracked) button.disabled = !ready;}};
