@@ -324,6 +324,9 @@ export function setupWorkspaceTabs(doc = document, {
     if (id) headers["X-Osher-Window"] = id;
     return request("/workspace-tabs"+suffix,{
       method,headers,mode:"same-origin",credentials:"same-origin",cache:"no-store",
+      // Origin is required for mutations. The document's no-referrer policy
+      // can serialize a same-origin POST's Origin as null in Safari.
+      referrerPolicy:method === "POST" ? "origin" : "no-referrer",
       redirect:"error",signal:typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(4500) : undefined
     });
   }
