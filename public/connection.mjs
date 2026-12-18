@@ -83,7 +83,7 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
       retry = 0;
       if (!current()) open();
     },
-    offline() { cancel(); discard(); stopped(); status("Offline", false); },
+    offline() { cancel(); discard(); stopped(); if (!policyStop) status("Offline", false); },
     online() { if (!ended && !policyStop) { retry = 0; open(); } },
     manual() { if (!ended) { policyStop = false; retry = 0; unexplainedFailures = 0; discard(); stopped(); open(); } },
     stop() { ended = true; cancel(); discard(); stopped(); },
