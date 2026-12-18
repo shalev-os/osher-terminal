@@ -131,28 +131,40 @@ try{
   assert(layout.dots.width>0 && layout.dots.top>=layout.bar.top && layout.dots.bottom<=layout.bar.bottom);
   assert(layout.close.width>=44 && layout.close.height>=44 && layout.add.width>=44 && layout.add.height>=44);
   assert.equal(layout.search,"rgba(0, 0, 0, 0)");
-  assert(layout.settings.width>=16 && layout.settings.width<=18);
-  assert.equal(layout.menuStroke,"1.55px");
+  assert(layout.settings.width>=19 && layout.settings.width<=21);
+  assert.equal(layout.menuStroke,"1.8px");
 
-  async function tap(selector){
-    const point=await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  async function tapAt(point){
     await call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
     await call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   }
+  async function tap(selector){
+    const point=await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    return tapAt(point);
+  }
+  const waitForDrawer = () => eventually(()=>run(`(() => {
+    const box=document.getElementById('settings-dialog');
+    const r=box.getBoundingClientRect();
+    return box.open && Math.abs(r.right-innerWidth)<1 && r.left>0 && r.top===0 && Math.abs(r.height-innerHeight)<1;
+  })()`),"right-side drawer spans viewport height within bounds");
+  const drawerClosed = () => eventually(()=>run(`!document.getElementById('settings-dialog').open &&
+    document.activeElement.id==='settings-button' &&
+    document.getElementById('settings-button').getAttribute('aria-expanded')==='false'`),"drawer closed and hamburger focus restored");
   const menuLayout = () => run(`(() => {
     const tools = document.querySelector('.tools');
     const menu = document.querySelector('#settings-button');
-    const reconnect = document.querySelector('#reconnect');
+    const masthead=document.querySelector(".bar").getBoundingClientRect();
+    const clock=document.querySelector(".connection-summary").getBoundingClientRect();
     const outer = tools.getBoundingClientRect(), rect = menu.getBoundingClientRect();
     return {
       iconsFit: [...tools.querySelectorAll('button,#query')].every(el => {
         const r = el.getBoundingClientRect();
         return r.left >= outer.left && r.right <= outer.right && r.top >= outer.top && r.bottom <= outer.bottom;
       }),
-      trailing: outer.right - rect.right < 12 && rect.left >= reconnect.getBoundingClientRect().right,
+      trailing: !!menu.closest(".bar") && !tools.contains(menu) && masthead.right-rect.right<25 && rect.left>=clock.right && rect.width>=44 && rect.height>=44,
       noOverflow: document.documentElement.scrollWidth <= innerWidth,
       noZoomButtons: !tools.querySelector("#up,#down"),
-      lastButton: tools.querySelector('button:last-child') !== null && [...tools.querySelectorAll('button')].at(-1) === menu,
+      lastButton: [...document.querySelectorAll('.bar button')].at(-1) === menu,
       symbol: menu.querySelector('path').getAttribute('d')
     };
   })()`);
@@ -160,11 +172,16 @@ try{
     await call("Emulation.setDeviceMetricsOverride",{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:mobile?2:1,mobile});
     const current = await menuLayout();
     assert(current.iconsFit && current.trailing && current.noOverflow && current.noZoomButtons && current.lastButton, JSON.stringify({width,...current}));
-    assert.match(current.symbol,/^M4\.5 6\.5h15m-15 5\.5h15m-15 5\.5h15$/);
+    assert.match(current.symbol,/^M3 6h18M3 12h18M3 18h18$/);
+    await tap("#settings-button");
+    await waitForDrawer();
+    assert.equal(await run("document.querySelectorAll('#settings-dialog details[open]').length"),0);
+    await tap("#settings-close");
+    await drawerClosed();
   }
   await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
   await tap("#settings-button");
-  await eventually(()=>run("document.getElementById('settings-dialog').open"),"settings menu opens by touch");
+  await waitForDrawer();
   assert.deepEqual(await run(`(() => ({active:document.activeElement.id, open:document.querySelectorAll('#settings-dialog details[open]').length, expanded:document.querySelector('#settings-button').getAttribute('aria-expanded')}))()`),
     {active:"settings-heading",open:0,expanded:"true"});
   await tap("#settings-dialog details:first-of-type summary");
@@ -180,26 +197,50 @@ try{
   await run(`(() => {
     const spacing = document.getElementById('setting-spacing');
     spacing.value='1.5';spacing.dispatchEvent(new Event('change',{bubbles:true}));
+    const cursor=document.getElementById('setting-cursor');
+    cursor.value='bar';cursor.dispatchEvent(new Event('change',{bubbles:true}));
+    const scrollback=document.getElementById('setting-scrollback');
+    scrollback.value='3000';scrollback.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
   await tap("#settings-dialog details:nth-of-type(3) summary");
   await run(`(() => {
     const language = document.getElementById('setting-language');
     language.value='he';language.dispatchEvent(new Event('change',{bubbles:true}));
+    const speed=document.getElementById('setting-repeat-speed');
+    speed.value='fast';speed.dispatchEvent(new Event('change',{bubbles:true}));
     document.getElementById('setting-repeat').click();
   })()`);
   assert.equal(await run("document.getElementById('keys').dataset.language"),"he");
   assert.equal(await run("JSON.parse(localStorage.getItem('osher-terminal-appearance-v1')).repeatBackspace"),false);
   await tap("#settings-dialog button[value=done]");
-  await eventually(()=>run("!document.getElementById('settings-dialog').open && document.querySelector('#settings-button').getAttribute('aria-expanded')==='false'"),"settings closed by touch");
+  await drawerClosed();
   await call("Page.reload");
   await eventually(()=>run("document.querySelector('#state')?.textContent==='Live' && document.getElementById('keys').dataset.language==='he'"),"language persists after reload");
   await tap("#settings-button");
   assert.deepEqual(await run(`(() => ({
     open:document.querySelectorAll('#settings-dialog details[open]').length,
     lineSpacing:document.getElementById('setting-spacing').value,
-    repeat:document.getElementById('setting-repeat').checked
-  }))()`),{open:0,lineSpacing:"1.5",repeat:false});
+    repeat:document.getElementById('setting-repeat').checked,
+    speed:document.getElementById('setting-repeat-speed').value,
+    speedDisabled:document.getElementById('setting-repeat-speed').disabled,
+    cursor:document.getElementById('setting-cursor').value,
+    scrollback:document.getElementById('setting-scrollback').value
+  }))()`),{open:0,lineSpacing:"1.5",repeat:false,speed:"fast",speedDisabled:true,cursor:"bar",scrollback:"3000"});
+  await waitForDrawer();
+  await tapAt({x:8,y:100});
+  await drawerClosed();
+  await tap("#settings-button");
+  await waitForDrawer();
+  for (let n=0;n<8;n++) {
+    for (const type of ["keyDown","keyUp"]) await call("Input.dispatchKeyEvent",{type,key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+    assert.equal(await run("document.activeElement===document.body || document.getElementById('settings-dialog').contains(document.activeElement)"),true);
+  }
+  await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await drawerClosed();
+  await tap("#settings-button");
+  await waitForDrawer();
   await tap("#settings-reset");
+  assert.equal(await run("document.getElementById('setting-repeat-speed').value"),"standard");
   assert.equal(await run("document.getElementById('keys').dataset.language"),"en");
   await tap("#settings-dialog button[value=done]");
   await tap("[data-workspace-add]");
@@ -255,6 +296,15 @@ try{
     console.log(shell.scheme+" masthead: SO, OSHER.CC, accent dot contrast ratios",ratios.map(n=>n.toFixed(2)).join(", "));
   }
   console.log("Dark shell and browser theme hint match; search placeholder contrast ≥",contrast.toFixed(2)+":1");
+  await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+  await tap("#settings-button");
+  await waitForDrawer();
+  assert.deepEqual(await run(`(() => {
+    const style=getComputedStyle(document.getElementById('settings-dialog'));
+    return [style.color,style.animationName,style.colorScheme];
+  })()`),["rgb(237, 241, 250)","none","dark"]);
+  await tap("#settings-close");
+  await drawerClosed();
   await choose("light");
   assert.equal((await readShell()).chrome,"#ffffff");
   assert.deepEqual(sheetRequests,[]);

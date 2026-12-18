@@ -626,22 +626,63 @@ main {
   outline-offset:-2px;
 }
 
-/* A compact trailing menu, with settings grouped instead of opening a picker. */
-.terminal-window .tools .tool-menu {
-  margin-inline-start:auto;
+/* Main-header hamburger and a native, focus-trapping settings drawer. */
+.bar .header-actions {
+  display:flex;
+  flex:none;
+  align-items:center;
+  gap:clamp(.4rem,2vw,.75rem);
 }
-.terminal-window .tools #settings-button {
+.bar #settings-button,#settings-dialog #settings-close {
+  display:inline-grid;
+  place-items:center;
+  flex:none;
+  inline-size:44px;
+  block-size:44px;
+  padding:0;
+  border-radius:8px;
+  color:var(--ink);
   background:var(--glass-fill);
   border-color:var(--glass-rim);
   box-shadow:var(--glass-depth);
 }
-.terminal-window .tools #settings-button:is(:active,[aria-expanded="true"]) {
+.bar #settings-button svg {width:1.3rem;height:1.3rem}
+#settings-dialog #settings-close svg {width:17px;height:17px}
+.bar #settings-button:is(:active,[aria-expanded="true"]),#settings-dialog #settings-close:active {
   background:var(--selected);
 }
 #settings-dialog {
-  max-block-size:calc(100dvh - 1.25rem);
+  position:fixed;
+  inset:0;
+  margin:0 0 0 auto;
+  inline-size:min(25rem,calc(100% - 36px));
+  block-size:100%;
+  block-size:100dvh;
+  max-inline-size:none;
+  max-block-size:none;
+  padding:max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) 1rem;
+  border:0;
+  border-left:1px solid var(--line);
+  border-radius:11px 0 0 11px;
+  background:linear-gradient(155deg,#ffffff,#f6f7fc);
+  box-shadow:-16px 0 46px #15182042;
   overflow:auto;
   overscroll-behavior:contain;
+}
+#settings-dialog::backdrop {background:#14192572}
+#settings-dialog .settings-drawer-heading {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.6rem;
+  padding-bottom:.7rem;
+  margin-bottom:.75rem;
+  border-bottom:1px solid var(--line);
+}
+#settings-dialog .settings-drawer-heading h2 {margin:0}
+@media (prefers-reduced-motion:no-preference) {
+  #settings-dialog[open] {animation:settings-drawer-in 190ms cubic-bezier(.22,.61,.36,1) both}
+  @keyframes settings-drawer-in {from {transform:translateX(100%)} to {transform:translateX(0)}}
 }
 #settings-dialog .settings-section {
   border:1px solid var(--line);
@@ -681,6 +722,6 @@ main {
   #settings-dialog .setting-row input[type="checkbox"] {justify-self:end}
 }
 @media (forced-colors:active) {
-  .terminal-window .tools #settings-button {border-color:ButtonText;background:ButtonFace;box-shadow:none}
+  .bar #settings-button,#settings-dialog #settings-close {color:ButtonText;border-color:ButtonText;background:ButtonFace;box-shadow:none}
   #settings-dialog .settings-section {border-color:CanvasText}
 }

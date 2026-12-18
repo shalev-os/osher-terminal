@@ -915,22 +915,63 @@ main {
   outline-offset:-2px;
 }
 
-/* A compact trailing menu, with settings grouped instead of opening a picker. */
-.terminal-window .tools .tool-menu {
-  margin-inline-start:auto;
+/* Main-header hamburger and a native, focus-trapping settings drawer. */
+.bar .header-actions {
+  display:flex;
+  flex:none;
+  align-items:center;
+  gap:clamp(.4rem,2vw,.75rem);
 }
-.terminal-window .tools #settings-button {
+.bar #settings-button,#settings-dialog #settings-close {
+  display:inline-grid;
+  place-items:center;
+  flex:none;
+  inline-size:44px;
+  block-size:44px;
+  padding:0;
+  border-radius:8px;
+  color:var(--ink);
   background:var(--glass-fill);
   border-color:var(--glass-rim);
   box-shadow:var(--glass-depth);
 }
-.terminal-window .tools #settings-button:is(:active,[aria-expanded="true"]) {
+.bar #settings-button svg {width:1.3rem;height:1.3rem}
+#settings-dialog #settings-close svg {width:17px;height:17px}
+.bar #settings-button:is(:active,[aria-expanded="true"]),#settings-dialog #settings-close:active {
   background:var(--selected);
 }
 #settings-dialog {
-  max-block-size:calc(100dvh - 1.25rem);
+  position:fixed;
+  inset:0;
+  margin:0 0 0 auto;
+  inline-size:min(25rem,calc(100% - 36px));
+  block-size:100%;
+  block-size:100dvh;
+  max-inline-size:none;
+  max-block-size:none;
+  padding:max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) 1rem;
+  border:0;
+  border-left:1px solid var(--line);
+  border-radius:11px 0 0 11px;
+  background:linear-gradient(155deg,#ffffff,#f6f7fc);
+  box-shadow:-16px 0 46px #15182042;
   overflow:auto;
   overscroll-behavior:contain;
+}
+#settings-dialog::backdrop {background:#14192572}
+#settings-dialog .settings-drawer-heading {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.6rem;
+  padding-bottom:.7rem;
+  margin-bottom:.75rem;
+  border-bottom:1px solid var(--line);
+}
+#settings-dialog .settings-drawer-heading h2 {margin:0}
+@media (prefers-reduced-motion:no-preference) {
+  #settings-dialog[open] {animation:settings-drawer-in 190ms cubic-bezier(.22,.61,.36,1) both}
+  @keyframes settings-drawer-in {from {transform:translateX(100%)} to {transform:translateX(0)}}
 }
 #settings-dialog .settings-section {
   border:1px solid var(--line);
@@ -970,7 +1011,7 @@ main {
   #settings-dialog .setting-row input[type="checkbox"] {justify-self:end}
 }
 @media (forced-colors:active) {
-  .terminal-window .tools #settings-button {border-color:ButtonText;background:ButtonFace;box-shadow:none}
+  .bar #settings-button,#settings-dialog #settings-close {color:ButtonText;border-color:ButtonText;background:ButtonFace;box-shadow:none}
   #settings-dialog .settings-section {border-color:CanvasText}
 }
 </style><style>
@@ -1013,11 +1054,10 @@ main {
   }
 </style></head>
 <body><main>
-<header class="bar"><div class="window-title"><div class="brand"><span class="wordmark" aria-hidden="true">SO<span>.</span></span><span class="brand-sub">OSHER.CC</span><h1 class="sr-only">Terminal</h1></div></div><div class="connection-summary"><output id="state" aria-live="polite">Connecting…</output><time id="local-time" title="Israel time"></time></div></header>
+<header class="bar"><div class="window-title"><div class="brand"><span class="wordmark" aria-hidden="true">SO<span>.</span></span><span class="brand-sub">OSHER.CC</span><h1 class="sr-only">Terminal</h1></div></div><div class="header-actions"><div class="connection-summary"><output id="state" aria-live="polite">Connecting…</output><time id="local-time" title="Israel time"></time></div><button type="button" id="settings-button" class="icon-action" aria-label="Terminal settings" aria-haspopup="dialog" aria-controls="settings-dialog" aria-expanded="false" title="Terminal settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div></header>
 <div class="terminal-window"><div class="terminal-window-bar"><span class="traffic-lights traffic-symbols" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m3 3 6 6m0-6-6 6"/></svg><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg><svg viewBox="0 0 12 12"><path d="M6.6 3.2h2.2v2.2M5.4 8.8H3.2V6.6m5.6-3.4L6.6 5.4M3.2 8.8l2.2-2.2"/></svg></span><div id="workspace-tabs" hidden role="group" aria-label="Terminal workspaces"><div data-workspace-list role="group" aria-label="Switch workspace"></div><button type="button" data-workspace-add aria-label="New tab">+</button><output data-workspace-status role="status" aria-live="polite" hidden></output></div></div><div class="tools" role="group" aria-label="Terminal tools">
   <div class="tool-cluster tool-find" role="group" aria-label="Search terminal"><form id="find"><input id="query" aria-label="Find in terminal" placeholder="Search" type="search" enterkeyhint="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15.4 15.4 20 20m-2.6-8.9a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z"/></svg></form></div>
   <div class="tool-cluster" role="group" aria-label="Terminal actions"><button type="button" id="keyboard-toggle" class="icon-action" aria-label="On-screen keyboard" aria-controls="keys" aria-expanded="false" title="On-screen keyboard"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 15h4"/></svg></button><button type="button" id="reconnect" class="icon-action" aria-label="Reconnect" title="Reconnect"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 5.7M20 5v6h-6"/></svg></button></div>
-  <div class="tool-cluster tool-menu"><button type="button" id="settings-button" class="icon-action" aria-label="Terminal settings" aria-haspopup="dialog" aria-controls="settings-dialog" aria-expanded="false" title="Terminal settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4.5 6.5h15m-15 5.5h15m-15 5.5h15"/></svg></button></div>
 </div>
 <div id="screen" role="region" aria-label="Terminal"></div></div>
 <aside id="keys" hidden aria-label="On-screen terminal keyboard"></aside>

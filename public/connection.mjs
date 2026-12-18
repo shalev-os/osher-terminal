@@ -154,8 +154,9 @@ const keyFaces = {
   Tab:["⇥","Tab"], Caps:["⇪","Caps Lock"], Enter:["↵","Return"], "⇧ Shift":["⇧","Shift"],
   Space:["","Space"],
 };
+export const backspaceRepeatIntervals = Object.freeze({slow:110, standard:72, fast:45});
 // Backspace repeats only while a primary pointer is held on a visible key.
-export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTimeout, enabled=()=>true}={}) {
+export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTimeout, enabled=()=>true, speed=()=>"standard"}={}) {
   let pointer = null, timer = null, repeated = false;
   function stop() {
     pointer = null;
@@ -166,7 +167,9 @@ export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTi
     if (pointer === null || button.disabled || !enabled() || !button.getClientRects().length) { stop(); return; }
     repeated = true;
     fire();
-    if (pointer !== null) timer = schedule(tick,72);
+    const preset = speed();
+    const interval = Object.hasOwn(backspaceRepeatIntervals,preset) ? backspaceRepeatIntervals[preset] : backspaceRepeatIntervals.standard;
+    if (pointer !== null) timer = schedule(tick,interval);
   }
   button.addEventListener("pointerdown",event => {
     if (!event.isPrimary || event.button !== 0 || button.disabled) return;
@@ -291,7 +294,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
         }
         paint();
       }
-      const repeat = item.label === "⌫" ? bindKeyRepeat(button,press,{enabled:()=>shortcuts.canRepeat?.() ?? true}) : null;
+      const repeat = item.label === "⌫" ? bindKeyRepeat(button,press,{enabled:()=>shortcuts.canRepeat?.() ?? true,speed:()=>shortcuts.repeatSpeed?.() ?? "standard"}) : null;
       if (repeat) repeaters.push(repeat);
       button.addEventListener("click", event => { if (!repeat?.skipClick(event)) press(); });
       tracked.push([item,button,legend]);
