@@ -203,3 +203,11 @@ main{
 #keys .arrow-cluster button:nth-child(4){grid-area:1/3/3/4}
 #keys .arrow-cluster .key-legend{font-size:.68rem}
 @media(max-width:480px){#keys .arrow-cluster{height:25px}#keys .arrow-cluster .key-legend{font-size:.57rem}}
+
+/* Clipboard permission fallback. The toolbar keeps its existing one-row layout. */
+#paste-dialog{width:min(29rem,calc(100vw - 1.5rem));max-width:none;padding:1rem;border:1px solid #b9bac1;border-radius:.85rem;background:#f6f6f8;color:var(--ink);box-shadow:0 12px 40px #15182035}
+#paste-dialog::backdrop{background:#15182046}
+#paste-dialog h2{margin:0 0 .6rem;font-size:1rem}
+#paste-dialog label,#paste-note{font-size:.82rem}
+#paste-value{display:block;width:100%;margin:.4rem 0;padding:.45rem;border:1px solid #a0a0a7;border-radius:.45rem;font:16px ui-monospace,monospace}
+.paste-actions{display:flex;justify-content:flex-end;gap:.4rem}
