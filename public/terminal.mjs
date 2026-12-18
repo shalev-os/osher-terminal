@@ -41,6 +41,58 @@ pasteButton.title = "Paste into terminal";
 pasteButton.disabled = true;
 pasteButton.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2m-8 8h8m-8 4h5"/></svg>';
 id("reconnect").before(pasteButton);
+const copyButton = document.createElement("button");
+copyButton.type = "button";
+copyButton.id = "copy-button";
+copyButton.className = "icon-action";
+copyButton.setAttribute("aria-label","Copy from terminal");
+copyButton.title = "Copy from terminal";
+copyButton.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+pasteButton.before(copyButton);
+const copyDialog = document.createElement("dialog");
+copyDialog.id = "copy-dialog";
+copyDialog.setAttribute("aria-labelledby","copy-heading");
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select the text you want to copy</label><textarea id="copy-value" rows="6" readonly></textarea><div class="paste-actions"><button type="button" id="copy-close">Done</button></div>';
+document.querySelector("main").append(copyDialog);
+const copyValue = id("copy-value");
+const copyConfirmation = document.createElement("div");
+copyConfirmation.className = "sr-only";
+copyConfirmation.setAttribute("role","status");
+copyButton.after(copyConfirmation);
+function visibleTerminalText() {
+  const buffer = terminal.buffer.active, lines = [];
+  for (let n = buffer.viewportY; n < Math.min(buffer.length,buffer.viewportY + terminal.rows); n++) {
+    const line = buffer.getLine(n);
+    if (!line) continue;
+    if (line.isWrapped && lines.length) lines[lines.length-1] += line.translateToString(true);
+    else lines.push(line.translateToString(true));
+  }
+  return lines.join("\n").trimEnd();
+}
+function chooseText(text, selectAll) {
+  copyValue.value = text;
+  copyDialog.showModal();
+  copyValue.focus({preventScroll:true});
+  if (selectAll) copyValue.select();
+  else copyValue.setSelectionRange(0,0);
+}
+let confirmationTimer;
+async function copyFromTerminal() {
+  const selected = terminal.getSelection();
+  if (!selected) { chooseText(visibleTerminalText(),false); return; }
+  try { await navigator.clipboard.writeText(selected); }
+  catch { chooseText(selected,true); return; }
+  copyButton.dataset.copied = "true";
+  copyConfirmation.textContent = "Copied";
+  clearTimeout(confirmationTimer);
+  confirmationTimer = setTimeout(() => {
+    delete copyButton.dataset.copied;
+    copyConfirmation.textContent = "";
+  },1500);
+}
+copyButton.addEventListener("click",copyFromTerminal);
+id("copy-close").addEventListener("click",() => copyDialog.close());
+copyDialog.addEventListener("close",() => { copyValue.value = ""; });
 const pasteDialog = document.createElement("dialog");
 pasteDialog.id = "paste-dialog";
 pasteDialog.setAttribute("aria-labelledby","paste-heading");
@@ -92,10 +144,7 @@ keyboardToggle.addEventListener("click", () => {
   keyboardToggle.setAttribute("aria-expanded", String(!keys.hidden));
 });
 const keyboard = mountKeyboard(keys, data => send("0", data), {
-  async copy() {
-    const selected = terminal.getSelection();
-    try { if (selected) await navigator.clipboard.writeText(selected); } catch { /* Native copy remains available. */ }
-  },
+  copy: copyFromTerminal,
   paste: readClipboard,
 });
 let clearOnFrame = true;

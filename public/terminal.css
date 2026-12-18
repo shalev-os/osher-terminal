@@ -205,11 +205,11 @@ main{
 @media(max-width:480px){#keys .arrow-cluster{height:25px}#keys .arrow-cluster .key-legend{font-size:.57rem}}
 
 /* Clipboard permission fallback. The toolbar keeps its existing one-row layout. */
-#paste-dialog{width:min(29rem,calc(100vw - 1.5rem));max-width:none;padding:1rem;border:1px solid #b9bac1;border-radius:.85rem;background:#f6f6f8;color:var(--ink);box-shadow:0 12px 40px #15182035}
-#paste-dialog::backdrop{background:#15182046}
-#paste-dialog h2{margin:0 0 .6rem;font-size:1rem}
-#paste-dialog label,#paste-note{font-size:.82rem}
-#paste-value{display:block;width:100%;margin:.4rem 0;padding:.45rem;border:1px solid #a0a0a7;border-radius:.45rem;font:16px ui-monospace,monospace}
+:is(#paste-dialog,#copy-dialog){width:min(29rem,calc(100vw - 1.5rem));max-width:none;padding:1rem;border:1px solid #b9bac1;border-radius:.85rem;background:#f6f6f8;color:var(--ink);box-shadow:0 12px 40px #15182035}
+:is(#paste-dialog,#copy-dialog)::backdrop{background:#15182046}
+:is(#paste-dialog,#copy-dialog) h2{margin:0 0 .6rem;font-size:1rem}
+:is(#paste-dialog,#copy-dialog) label,#paste-note{font-size:.82rem}
+:is(#paste-value,#copy-value){display:block;width:100%;margin:.4rem 0;padding:.45rem;border:1px solid #a0a0a7;border-radius:.45rem;font:16px ui-monospace,monospace}
 .paste-actions{display:flex;justify-content:flex-end;gap:.4rem}
 
 /* Full-height touch keys on phone; retain all desktop/console shortcuts. */
@@ -243,7 +243,7 @@ main {
   --glass-surface:linear-gradient(152deg,rgba(255,255,255,.84),rgba(201,201,208,.34));
   --glass-edge:inset 0 1px 0 rgba(255,255,255,.90),0 2px 9px rgba(22,22,27,.08);
 }
-.bar,.tools,.terminal-window-bar,#keys,#paste-dialog {
+.bar,.tools,.terminal-window-bar,#keys,:is(#paste-dialog,#copy-dialog) {
   background:var(--glass-surface);
   -webkit-backdrop-filter:blur(14px) saturate(1.12);
   backdrop-filter:blur(14px) saturate(1.12);
@@ -251,14 +251,16 @@ main {
 }
 .bar{border-bottom-color:var(--glass-rim)}
 .terminal-window{box-shadow:var(--glass-edge)}
-#paste-dialog .paste-actions button,#paste-value,#keys .console-back {
+:is(#paste-dialog,#copy-dialog) .paste-actions button,:is(#paste-value,#copy-value),#keys .console-back {
   background:var(--glass-fill);border-color:var(--glass-rim);color:var(--glass-ink);box-shadow:var(--glass-depth)
 }
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more) {
-  .bar,.tools,.terminal-window-bar,#keys,#paste-dialog {background:#ededf0;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
-  #paste-dialog .paste-actions button,#paste-value,#keys .console-back {background:#dedee3;border-color:#76767f;box-shadow:none}
+  .bar,.tools,.terminal-window-bar,#keys,:is(#paste-dialog,#copy-dialog) {background:#ededf0;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+  :is(#paste-dialog,#copy-dialog) .paste-actions button,:is(#paste-value,#copy-value),#keys .console-back {background:#dedee3;border-color:#76767f;box-shadow:none}
 }
 
 /* Reserve no space when the keyboard is closed. */
 #keys[hidden]{display:none}
 .tools #keyboard-toggle[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:-2px}
+
+#copy-button[data-copied="true"]{color:var(--green);outline:2px solid currentColor;outline-offset:-2px}
