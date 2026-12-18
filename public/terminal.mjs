@@ -375,7 +375,7 @@ settingsButton.className = "icon-action";
 settingsButton.setAttribute("aria-label","Terminal settings");
 settingsButton.setAttribute("aria-haspopup","dialog");
 settingsButton.title = "Terminal settings";
-settingsButton.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2 3 3.5-.2.8 3.4 3 1.8-1 3.3 1 3.3-3 1.8-.8 3.4L14 22l-2-3-2 3-3.5-.2-.8-3.4-3-1.8 1-3.3-1-3.3 3-1.8.8-3.4L10 5z"/><circle cx="12" cy="12" r="3"/></svg>';
+settingsButton.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19.58 8.86L19.99 10.16L21.83 10.18L21.83 13.82L19.99 13.84L19.58 15.14L18.95 16.35L20.24 17.66L17.66 20.24L16.35 18.95L15.14 19.58L13.84 19.99L13.82 21.83L10.18 21.83L10.16 19.99L8.86 19.58L7.65 18.95L6.34 20.24L3.76 17.66L5.05 16.35L4.42 15.14L4.01 13.84L2.17 13.82L2.17 10.18L4.01 10.16L4.42 8.86L5.05 7.65L3.76 6.34L6.34 3.76L7.65 5.05L8.86 4.42L10.16 4.01L10.18 2.17L13.82 2.17L13.84 4.01L15.14 4.42L16.35 5.05L17.66 3.76L20.24 6.34L18.95 7.65Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
 id("find").before(settingsButton);
 const settingsDialog = document.createElement("dialog");
 settingsDialog.id = "settings-dialog";

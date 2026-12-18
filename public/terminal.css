@@ -551,12 +551,6 @@ main {
 :root[data-theme="dark"] #state:not([data-ready="true"]) {color:#f2ca76}
 :root[data-theme="dark"] #state[data-offline="true"] {color:#ff8998}
 :root[data-theme="dark"] #workspace-tabs :is(button,[data-workspace-close]) {color:var(--ink)}
-:root[data-theme="dark"] #workspace-tabs button[aria-pressed="true"],
-:root[data-theme="dark"] #workspace-tabs .workspace-tab:has(button[aria-pressed="true"]) {
-  background:#39435a;
-  border-color:#7d97d1;
-  box-shadow:none;
-}
 :root[data-theme="dark"] #workspace-tabs [data-workspace-status]:not([hidden]) {
   background:#39272c;
   color:#ffbdc1;
@@ -603,4 +597,15 @@ main {
 }
 @media (forced-colors:active) {
   :root[data-theme="dark"] {--ink:CanvasText;--muted:CanvasText;--line:CanvasText;--accent:Highlight}
+}
+/* Let the search text and icon sit directly on the toolbar in both themes. */
+.terminal-window .tools #find input[type="search"],
+:root[data-theme="dark"] .terminal-window .tools #find input[type="search"] {
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+}
+.terminal-window .tools #find input[type="search"]:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:-2px;
 }

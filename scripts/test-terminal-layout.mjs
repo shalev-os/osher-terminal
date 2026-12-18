@@ -1,0 +1,160 @@
+// Local-only Chrome smoke. The real app and WebSocket talk to a mock, not a live terminal.
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {once} from "node:events";
+import {setTimeout as nap} from "node:timers/promises";
+
+const url="http://127.0.0.1:18765";
+async function eventually(probe,description) {
+  for(let attempt=0;attempt<160;attempt++){
+    const found=await probe().catch(()=>null);
+    if(found) return found;
+    await nap(75);
+  }
+  throw new Error("Timed out: " + description);
+}
+function launched(bin,args){
+  const child=spawn(bin,args,{stdio:["ignore","ignore","inherit"]});
+  child.on("error",error=>console.error(error.message));
+  return child;
+}
+async function stop(child){
+  if(!child||child.exitCode!==null||child.signalCode!==null||!child.pid) return;
+  const exited=once(child,"exit");
+  child.kill();
+  await Promise.race([exited,nap(1500)]); 
+}
+
+const profile=await mkdtemp(join(tmpdir(),"osher-chrome-"));
+let service,chrome,socket;
+try{
+  service=launched(process.execPath,["demo.cjs"]);
+  await eventually(async()=> (await fetch(url)).ok,"mock terminal");
+  chrome=launched(process.env.CHROME_BIN||"google-chrome",[
+    "--headless=new","--disable-gpu","--disable-dev-shm-usage","--no-sandbox",
+    "--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"
+  ]);
+  const port=await eventually(async()=> Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome debugging port");
+  const page=await eventually(async()=> (await (await fetch("http://127.0.0.1:"+port+"/json/list")).json()).find(item=>item.type==="page"),"Chrome page");
+  socket=new WebSocket(page.webSocketDebuggerUrl);
+  await once(socket,"open",{signal:AbortSignal.timeout(10_000)});
+  let requestId=0;
+  const pending=new Map(), sheetRequests=[], mutations=[];
+  function call(method,params={}){
+    return new Promise((resolve,reject)=>{
+      const id=++requestId;
+      const timeout=setTimeout(()=>{pending.delete(id);reject(new Error("CDP timed out: "+method));},5000);
+      pending.set(id,{resolve,reject,timeout});
+      socket.send(JSON.stringify({id,method,params}));
+    });
+  }
+  async function run(expression){
+    const result=await call("Runtime.evaluate",{expression,returnByValue:true});
+    if(result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+    return result.result.value;
+  }
+  let tabs=[{id:"@1",index:0,active:true},{id:"@2",index:1,active:false}];
+  function event(message){
+    const {method,params}=message;
+    if(method==="Network.requestWillBeSent" && (params.type==="Stylesheet"||/\.css(?:\?|$)/.test(params.request.url))) {
+      sheetRequests.push(params.request.url);
+    }
+    if(method==="Page.javascriptDialogOpening"){
+      void call("Page.handleJavaScriptDialog",{accept:true}).catch(console.error);
+    }
+    if(method!=="Fetch.requestPaused") return;
+    const path=new URL(params.request.url).pathname;
+    const requestMethod=params.request.method;
+    let responseCode=200;
+    if(requestMethod==="POST"){
+      mutations.push(path);
+      const target=Object.entries(params.request.headers).find(([key])=>key.toLowerCase()==="x-osher-window")?.[1];
+      if(path==="/workspace-tabs/new") tabs=[...tabs.map(item=>({...item,active:false})),{id:"@3",index:2,active:true}];
+      else if(path==="/workspace-tabs/select") tabs=tabs.map(item=>({...item,active:item.id===target}));
+      else if(path==="/workspace-tabs/close") tabs=tabs.filter(item=>item.id!==target);
+      else responseCode=404;
+    }
+    void call("Fetch.fulfillRequest",{
+      requestId:params.requestId,responseCode,
+      responseHeaders:[{name:"Content-Type",value:"application/json"},{name:"Cache-Control",value:"no-store"}],
+      body:Buffer.from(JSON.stringify({tabs,atLimit:false})).toString("base64")
+    }).catch(console.error);
+  }
+  socket.addEventListener("message",entry=>{
+    const message=JSON.parse(entry.data);
+    if(!message.id){event(message);return;}
+    const p=pending.get(message.id);
+    if(!p) return;
+    pending.delete(message.id);
+    clearTimeout(p.timeout);
+    if(message.error) p.reject(new Error(message.error.message));
+    else p.resolve(message.result||{});
+  });
+  await call("Page.enable");
+  await call("Network.enable");
+  await call("Network.setBlockedURLs",{urls:["*://*/terminal.css*","*://*/vendor/xterm.css*"]});
+  await call("Fetch.enable",{patterns:[{urlPattern:url+"/workspace-tabs*"}]});
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
+  await call("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  await call("Page.navigate",{url});
+  await eventually(()=>run("document.querySelector('#state')?.textContent==='Live' && document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"styled live terminal with two workspace tabs");
+  const layout=await run(`(()=>{
+    const rect=s=>document.querySelector(s).getBoundingClientRect().toJSON();
+    const style=(s,p)=>getComputedStyle(document.querySelector(s),p);
+    return {
+      coarse:matchMedia('(pointer:coarse)').matches,width:innerWidth,
+      documentWidth:document.documentElement.scrollWidth,
+      display:style('main').display, rail:style('.tools').display,
+      keyVisibility:style('#keys').display,screenWidth:rect('#screen').width,screenHeight:rect('#screen').height,
+      helperPosition:style('.xterm-helper-textarea').position,helperOpacity:style('.xterm-helper-textarea').opacity,
+      xtermWidth:rect('.xterm-screen').width,dots:rect('.traffic-lights'),bar:rect('.terminal-window-bar'),
+      pill:style('#workspace-tabs .workspace-tab','::before').height,
+      close:rect('[data-workspace-close]'),add:rect('[data-workspace-add]'),
+      search:style('#query').backgroundColor,settings:rect('#settings-button svg'),
+      gearStroke:style('#settings-button svg').strokeWidth
+    };
+  })()`);
+  assert.equal(layout.width,390);
+  assert.equal(layout.coarse,true);
+  assert(layout.documentWidth<=390);
+  assert.equal(layout.display,"grid");
+  assert.equal(layout.rail,"flex");
+  assert.equal(layout.keyVisibility,"none");
+  assert(layout.screenWidth>=330 && layout.screenHeight>300 && layout.xtermWidth>250);
+  assert.equal(layout.helperPosition,"absolute");
+  assert.equal(layout.helperOpacity,"0");
+  assert(layout.bar.height<=44 && layout.bar.height>=43);
+  assert.equal(layout.pill,"28px");
+  assert(layout.dots.width>0 && layout.dots.top>=layout.bar.top && layout.dots.bottom<=layout.bar.bottom);
+  assert(layout.close.width>=44 && layout.close.height>=44 && layout.add.width>=44 && layout.add.height>=44);
+  assert.equal(layout.search,"rgba(0, 0, 0, 0)");
+  assert(layout.settings.width>=16 && layout.settings.width<=18);
+  assert.equal(layout.gearStroke,"1.55px");
+
+  async function tap(selector){
+    const point=await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    await call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});
+    await call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  }
+  await tap("[data-workspace-add]");
+  await eventually(()=>run("document.querySelector('[data-workspace-id=\"@3\"][aria-pressed=\"true\"]')!==null"),"new tab selected");
+  await tap('[data-workspace-id="@1"]:not([data-workspace-close])');
+  await eventually(()=>run("document.querySelector('[data-workspace-id=\"@1\"][aria-pressed=\"true\"]')!==null"),"existing tab selected");
+  await tap('[data-workspace-id="@3"][data-workspace-close]');
+  await eventually(()=>run("document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"third tab closed after confirmation");
+  assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"]);
+  await run("document.documentElement.dataset.theme='dark';document.getElementById('query').focus()");
+  const dark=await run("(()=>{const s=getComputedStyle(document.getElementById('query'));return [s.backgroundColor,s.outlineStyle]})()");
+  assert.deepEqual(dark,["rgba(0, 0, 0, 0)","solid"]);
+  assert.deepEqual(sheetRequests,[]);
+  console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
+    "close/add",layout.close.width+"×"+layout.close.height,layout.add.width+"×"+layout.add.height,
+    "screen",layout.screenWidth+"×"+layout.screenHeight+"; create/select/confirmed-close worked.");
+} finally {
+  socket?.close();
+  await Promise.all([stop(chrome),stop(service)]);
+  await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:100});
+}
