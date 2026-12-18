@@ -6,6 +6,7 @@ on:
       - public/terminal.css
       - public/terminal.mjs
       - public/connection.mjs
+      - public/index.html
       - .github/workflows/package-terminal-design.yml
   workflow_dispatch:
 permissions:
@@ -26,9 +27,9 @@ jobs:
           node --check public/terminal.mjs
           node --check public/connection.mjs
           mkdir -p release
-          install -m 0644 public/terminal.css public/terminal.mjs public/connection.mjs release/
+          install -m 0644 public/terminal.css public/terminal.mjs public/connection.mjs public/index.html release/
           printf '%s\n' "$GITHUB_SHA" > release/commit.txt
-          (cd release && sha256sum terminal.css terminal.mjs connection.mjs > SHA256SUMS)
+          (cd release && sha256sum terminal.css terminal.mjs connection.mjs index.html > SHA256SUMS)
       - name: Upload terminal design artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
