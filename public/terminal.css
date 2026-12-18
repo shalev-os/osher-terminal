@@ -360,3 +360,76 @@ main {
   }
   .tools button:not(:disabled):active{color:#111;background:#dadae0;border-color:#464650;box-shadow:none}
 }
+
+/* Airy satin rail: a continuous glass surface and individual pill controls.
+   Scoped to the toolbar so the masthead and keyboard keep their own materials. */
+.tools{
+  border-radius:999px;
+  color:#171719;
+  background:linear-gradient(180deg,#fafafbd9 0%,#f0f0f3b8 58%,#e9eaefb8 100%);
+  box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 #c4c5d040,0 2px 7px #262b3c0b;
+  -webkit-backdrop-filter:blur(16px) saturate(1.08);
+  backdrop-filter:blur(16px) saturate(1.08);
+}
+.tools button,
+.tools button.icon-action{
+  border-radius:999px;
+  border-color:transparent;
+  color:#171719;
+  background:
+    linear-gradient(180deg,#fff 0%,#fafafb 47%,#ebedf2 100%) padding-box,
+    linear-gradient(155deg,#fff 0%,#d8d9e0 43%,#bfc2cd 100%) border-box;
+  box-shadow:inset 0 1px 0 #ffffffed,0 1px 2px #25293915;
+}
+.tools input[type="search"]{
+  color:#171719;
+  caret-color:#171719;
+  border-radius:999px;
+  border-color:transparent;
+  background:
+    linear-gradient(180deg,#f3f4f7 0%,#fdfdfe 56%,#fff 100%) padding-box,
+    linear-gradient(180deg,#cdd0d9 0%,#e4e5eb 57%,#fff 100%) border-box;
+  box-shadow:inset 0 1px 2px #2329380b,0 1px 0 #ffffffc4;
+}
+.tools input[type="search"]::placeholder{color:#4e515b;opacity:1}
+@media(hover:hover) and (pointer:fine){
+  .tools button:not(:disabled):hover{
+    border-color:#c5c8d3;
+    box-shadow:inset 0 1px 0 #fff,0 2px 5px #25293920;
+  }
+}
+.tools button:not(:disabled):active{
+  color:#171719;
+  border-color:#aaafbf;
+  background:linear-gradient(180deg,#dfe2eb,#f3f4f7);
+  box-shadow:inset 0 1px 3px #25293929;
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  .tools{background:#f4f4f5;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .tools button,
+  .tools button.icon-action,
+  .tools button:not(:disabled):hover,
+  .tools input[type="search"]{
+    color:#111;
+    caret-color:#111;
+    border-color:#606069;
+    background:#fff;
+    box-shadow:none;
+  }
+  .tools button:not(:disabled):active{color:#111;border-color:#464650;background:#dadae0;box-shadow:none}
+}
+@media(forced-colors:active){
+  .tools{color:CanvasText;background:Canvas;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .tools button,
+  .tools button.icon-action,
+  .tools button:not(:disabled):hover,
+  .tools input[type="search"]{
+    color:CanvasText;
+    caret-color:CanvasText;
+    border-color:ButtonText;
+    background:Canvas;
+    box-shadow:none;
+  }
+  .tools input[type="search"]::placeholder{color:CanvasText}
+  .tools button:not(:disabled):active{color:HighlightText;border-color:Highlight;background:Highlight;box-shadow:none}
+}
