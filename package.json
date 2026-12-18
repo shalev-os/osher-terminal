@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node test.mjs && node access.test.mjs",
+    "test": "node test.mjs && node access.test.mjs && node --test paste.test.mjs",
     "preview": "node demo.cjs"
   },
   "keywords": [],
