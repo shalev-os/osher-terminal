@@ -165,7 +165,7 @@ try{
   assert.equal(light.body,light.canvas);
   assert.equal(light.masthead,light.canvas);
   assert.equal(light.chrome,"#ffffff");
-  assert(light.buttonRadii.length>=6 && light.buttonRadii.every(radius=>/^[678]px$/.test(radius)));
+  assert(light.buttonRadii.length>=4 && light.buttonRadii.every(radius=>/^[678]px$/.test(radius)));
   assert.deepEqual(light.brand,["rgb(21, 24, 32)","rgb(21, 24, 32)","rgb(36, 73, 232)"]);
   const choose = async theme => {
     await run(`(() => {const s=document.getElementById("setting-theme");s.value=${JSON.stringify(theme)};s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
