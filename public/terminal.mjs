@@ -22,7 +22,23 @@ const savedSize = (() => {
   try { const n = Number(localStorage.getItem(fontKey)); return n >= 10 && n <= 25 ? n : null; }
   catch { return null; }
 })();
-const terminal = new Terminal({ cursorBlink: true, fontSize: savedSize ?? 14, fontFamily: '"SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace', fontWeight: "normal", fontWeightBold: "bold", lineHeight: 1.30, scrollback: 1500, macOptionIsMeta: true, theme: { background: "#f7f7f8", foreground: "#151820", cursor: "#2449e8", selectionBackground: "#d7e2ff", black: "#151820", red: "#9b293b", green: "#186548", yellow: "#80520c", blue: "#2449e8", magenta: "#764476", cyan: "#126379", white: "#4e5663", brightBlack: "#5d6471", brightRed: "#a72a3b", brightGreen: "#137752", brightYellow: "#82530b", brightBlue: "#1b48aa", brightMagenta: "#804c87", brightCyan: "#0e6b80", brightWhite: "#151820" } });
+const defaultFace = '"SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace'};
+const defaults = {face:"system", keyboard:100, blink:true};
+const appearanceKey = "osher-terminal-appearance-v1";
+function loadAppearance() {
+  try {
+    const p = JSON.parse(localStorage.getItem(appearanceKey));
+    if (!p || typeof p !== "object") return {...defaults};
+    return {
+      face: Object.hasOwn(fonts,p.face) ? p.face : defaults.face,
+      keyboard:[90,100,110,120].includes(p.keyboard) ? p.keyboard : defaults.keyboard,
+      blink:typeof p.blink==="boolean" ? p.blink : defaults.blink,
+    };
+  } catch { return {...defaults}; }
+}
+let appearance = loadAppearance();
+const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSize ?? 14, fontFamily: fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: 1.30, scrollback: 1500, macOptionIsMeta: true, theme: { background: "#f7f7f8", foreground: "#151820", cursor: "#2449e8", selectionBackground: "#d7e2ff", black: "#151820", red: "#9b293b", green: "#186548", yellow: "#80520c", blue: "#2449e8", magenta: "#764476", cyan: "#126379", white: "#4e5663", brightBlack: "#5d6471", brightRed: "#a72a3b", brightGreen: "#137752", brightYellow: "#82530b", brightBlue: "#1b48aa", brightMagenta: "#804c87", brightCyan: "#0e6b80", brightWhite: "#151820" } });
 const fit = new FitAddon(), search = new SearchAddon();
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
@@ -32,6 +48,56 @@ const send = (type, data) => {
   socket.send(enc.encode(type + data));
 };
 const resize = () => { fit.fit(); send("1", JSON.stringify({columns:terminal.cols, rows:terminal.rows})); };
+const settingsButton = document.createElement("button");
+settingsButton.type = "button";
+settingsButton.id = "settings-button";
+settingsButton.className = "icon-action";
+settingsButton.setAttribute("aria-label","Terminal settings");
+settingsButton.setAttribute("aria-haspopup","dialog");
+settingsButton.title = "Terminal settings";
+settingsButton.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2 3 3.5-.2.8 3.4 3 1.8-1 3.3 1 3.3-3 1.8-.8 3.4L14 22l-2-3-2 3-3.5-.2-.8-3.4-3-1.8 1-3.3-1-3.3 3-1.8.8-3.4L10 5z"/><circle cx="12" cy="12" r="3"/></svg>';
+id("find").before(settingsButton);
+const settingsDialog = document.createElement("dialog");
+settingsDialog.id = "settings-dialog";
+settingsDialog.setAttribute("aria-labelledby","settings-heading");
+settingsDialog.innerHTML = '<h2 id="settings-heading">Terminal settings</h2><form method="dialog"><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><small>Changes apply immediately and stay on this device.</small><div class="settings-actions"><button type="button" id="settings-reset">Reset</button><button value="done">Done</button></div></form>';
+document.querySelector("main").append(settingsDialog);
+function syncSettings() {
+  id("setting-face").value = appearance.face;
+  id("setting-size").value = String(terminal.options.fontSize);
+  id("setting-size-label").value = terminal.options.fontSize + " px";
+  id("setting-keys").value = String(appearance.keyboard);
+  id("setting-blink").checked = appearance.blink;
+}
+function applyAppearance(save = true) {
+  terminal.options.fontFamily = fonts[appearance.face];
+  terminal.options.cursorBlink = appearance.blink;
+  document.querySelector("main").style.setProperty("--keyboard-size",String(appearance.keyboard / 100));
+  if (save) {
+    try { localStorage.setItem(appearanceKey,JSON.stringify(appearance)); } catch { /* Private browsing may disable storage. */ }
+  }
+}
+settingsButton.addEventListener("click",() => { syncSettings(); settingsDialog.showModal(); });
+id("setting-face").addEventListener("change",event => {
+  if (!Object.hasOwn(fonts,event.target.value)) return;
+  appearance.face = event.target.value; applyAppearance(); resize();
+});
+id("setting-keys").addEventListener("change",event => {
+  const n = Number(event.target.value);
+  if (![90,100,110,120].includes(n)) return;
+  appearance.keyboard = n; applyAppearance();
+});
+id("setting-blink").addEventListener("change",event => {
+  appearance.blink = event.target.checked; applyAppearance();
+});
+id("setting-size").addEventListener("input",event => setFontSize(Number(event.target.value)));
+id("settings-reset").addEventListener("click",() => {
+  appearance = {...defaults}; applyAppearance(false);
+  setFontSize(14,false);
+  try { localStorage.removeItem(appearanceKey); localStorage.removeItem(fontKey); } catch { /* Reset still applies. */ }
+  syncSettings();
+});
+applyAppearance(false);
 const pasteButton = document.createElement("button");
 pasteButton.type = "button";
 pasteButton.id = "paste-button";
@@ -176,11 +242,16 @@ const connection = resilientConnection({
 });
 terminal.onData(data => send("0", data));
 new ResizeObserver(resize).observe(id("screen"));
-function changeFont(amount) {
-  terminal.options.fontSize = Math.min(25, Math.max(10, terminal.options.fontSize + amount));
-  try { localStorage.setItem(fontKey, String(terminal.options.fontSize)); } catch { /* Size still works. */ }
+function setFontSize(size,save = true) {
+  if (!Number.isFinite(size)) return;
+  terminal.options.fontSize = Math.min(25, Math.max(10, size));
+  if (save) {
+    try { localStorage.setItem(fontKey, String(terminal.options.fontSize)); } catch { /* Size still works. */ }
+  }
+  syncSettings();
   resize();
 }
+function changeFont(amount) { setFontSize(terminal.options.fontSize + amount); }
 id("up").addEventListener("click", () => changeFont(1));
 id("down").addEventListener("click", () => changeFont(-1));
 id("find").addEventListener("submit", event => { event.preventDefault(); if(id("query").value) search.findNext(id("query").value,{regex:false}); });
