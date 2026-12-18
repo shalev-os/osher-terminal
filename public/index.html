@@ -568,15 +568,19 @@ main {
 .bar{
   min-height:73px;
   background:#fff;
-  color:#151820;
-  border-bottom:1px solid #d4d3ca;
+  --brand-ink:#151820;
+  --brand-dot:#2449e8;
+  --brand-line:#d4d3ca;
+  color:var(--brand-ink);
+  border-bottom:1px solid var(--brand-line);
   -webkit-backdrop-filter:none;
   backdrop-filter:none;
   box-shadow:none;
 }
 .bar .brand{gap:12px}
-.bar .wordmark{font-family:Inter,system-ui,sans-serif}
-.bar .brand-sub{padding-left:12px;letter-spacing:.09em}
+.bar .wordmark{color:var(--brand-ink);font-family:Inter,system-ui,sans-serif}
+.bar .wordmark span{color:var(--brand-dot)}
+.bar .brand-sub{color:var(--brand-ink);border-color:var(--brand-line);padding-left:12px;letter-spacing:.09em}
 @media(max-width:680px){
   main{padding-top:0}
   .bar{
@@ -651,7 +655,7 @@ main {
   .tools button:not(:disabled):active{color:#111;background:#dadae0;border-color:#464650;box-shadow:none}
 }
 
-/* Airy satin rail: a continuous glass surface and individual pill controls.
+/* Airy satin rail: a continuous glass surface and soft rectangular controls.
    Scoped to the toolbar so the masthead and keyboard keep their own materials. */
 .tools{
   border-radius:999px;
@@ -663,7 +667,7 @@ main {
 }
 .tools button,
 .tools button.icon-action{
-  border-radius:999px;
+  border-radius:8px;
   border-color:transparent;
   color:#171719;
   background:
@@ -835,8 +839,17 @@ main {
   border-color:var(--line);
   box-shadow:var(--glass-edge);
 }
-:root[data-theme="dark"] .bar {background:var(--base);box-shadow:none}
-:root[data-theme="dark"] .brand-sub {border-color:var(--line)}
+:root[data-theme="dark"] .bar {
+  /* Match the portfolio brand palette without breaking the terminal safe-area seam. */
+  --brand-ink:#edf1fa;
+  --brand-dot:#a5b8ff;
+  --brand-line:#42506a;
+  background:var(--base);
+  box-shadow:none;
+}
+@media (forced-colors:active) {
+  :root .bar,:root[data-theme="dark"] .bar {--brand-ink:CanvasText;--brand-dot:LinkText;--brand-line:CanvasText}
+}
 :root[data-theme="dark"] .terminal-window {background:#15171b;border-color:var(--line)}
 :root[data-theme="dark"] .terminal-window #screen {background:#15171b}
 :root[data-theme="dark"] #state:not([data-ready="true"]) {color:#f2ca76}
