@@ -18,7 +18,7 @@ online=true;c.online();assert.equal(wires.length,5);
 c.stop();assert.equal(queue.size,0);assert.equal(c.socket,undefined);
 console.log('Foreground resume, hidden pause, stale open socket, auth denial, offline recovery passed.');
 
-import { mountKeyboard } from "./public/connection.mjs";
+import { mountKeyboard, bindKeyRepeat } from "./public/connection.mjs";
 class Element {
   children = [];
   dataset = {};
@@ -36,7 +36,7 @@ class Element {
   click() { this.listeners.click(); }
 }
 const oldDocument = globalThis.document;
-globalThis.document = {createElement: () => new Element(), createElementNS: () => new Element()};
+globalThis.document = {createElement: () => new Element(), createElementNS: () => new Element(), addEventListener() {}};
 try {
   const root = new Element();
   const input = [];
@@ -65,3 +65,41 @@ try {
   else globalThis.document = oldDocument;
 }
 console.log("Phone keyboard symbols and arrows passed.");
+
+{
+  const button = new Element();
+  button.getClientRects = () => [1];
+  button.disabled = false;
+  const queue = new Map();
+  let seq = 0, deletes = 0;
+  const repeat = bindKeyRepeat(button,() => deletes++,{
+    schedule(fn,ms) { queue.set(++seq,{fn,ms}); return seq; },
+    cancel(id) { queue.delete(id); },
+  });
+  const runNext = (delay) => {
+    const [id,task] = queue.entries().next().value;
+    queue.delete(id);
+    assert.equal(task.ms,delay);
+    task.fn();
+  };
+  const finger = {button:0,isPrimary:true,pointerId:5};
+  button.listeners.pointerdown(finger);
+  button.listeners.pointerup(finger);
+  assert.equal(queue.size,0);
+  assert.equal(repeat.skipClick({detail:1}),false);
+  button.listeners.pointerdown(finger);
+  runNext(380);
+  runNext(72);
+  assert.equal(deletes,2);
+  button.listeners.pointerup(finger);
+  assert.equal(queue.size,0);
+  assert.equal(repeat.skipClick({detail:1}),true);
+  assert.equal(repeat.skipClick({detail:0}),false);
+  button.listeners.pointerdown(finger);
+  button.listeners.pointercancel(finger);
+  assert.equal(queue.size,0);
+  button.listeners.pointerdown(finger);
+  repeat.stop();
+  assert.equal(queue.size,0);
+  console.log("Backspace tap, hold and cancellation passed.");
+}
