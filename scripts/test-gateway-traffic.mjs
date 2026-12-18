@@ -70,6 +70,8 @@ try{
   assert.equal((await reply)[0].toString(),"test-output-secret");
   const clientClosed=once(a,"close");a.close(1000);await clientClosed;
   const backendClosed=once(b,"close");b.send(Buffer.from("backend-error"));await backendClosed;
+  // Leave a third accepted socket open to prove the shutdown flush includes its close.
+  const openAtStop=connect();await once(openAtStop,"open");
 }finally{
   child.kill("SIGTERM");
   const [code]=await exited;
@@ -83,8 +85,8 @@ const data=JSON.parse(json);
 assert.equal((await stat(file)).mode&0o777,0o600);
 assert.equal(data.active_ws,0);
 const total=name=>data.buckets.reduce((sum,bin)=>sum+bin[name],0);
-for(const [k,v] of Object.entries({page_loads:1,http_2xx:1,http_4xx:1,ws_attempts:3,ws_accepted:2,ws_rejected:1,
-  ws_completed:2,ws_errors:1,ws_client_bytes:30,ws_terminal_bytes:18})) assert.equal(total(k),v,k);
+for(const [k,v] of Object.entries({page_loads:1,http_2xx:1,http_4xx:1,ws_attempts:4,ws_accepted:3,ws_rejected:1,
+  ws_completed:3,ws_errors:1,ws_client_bytes:30,ws_terminal_bytes:18})) assert.equal(total(k),v,k);
 for(const sentinel of ["test-owner-token","sensitive-query-test","test-input-secret","test-output-secret","fixture.osher.cc","owner@example.test"])
   assert(!json.includes(sentinel),sentinel+" must not be persisted");
 console.log("Actual gateway: authenticated pages, statuses, WebSocket capacity, byte totals and fault; no secrets retained.");
