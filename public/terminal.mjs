@@ -328,7 +328,10 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"light"};
+const themeChoices = ["light", "dark", "system"];
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+const resolvedTheme = (theme) => theme === "system" ? (systemTheme.matches ? "dark" : "light") : theme;
 const appearanceKey = "osher-terminal-appearance-v1";
 function loadAppearance() {
   try {
@@ -338,11 +341,22 @@ function loadAppearance() {
       face: Object.hasOwn(fonts,p.face) ? p.face : defaults.face,
       keyboard:[90,100,110,120].includes(p.keyboard) ? p.keyboard : defaults.keyboard,
       blink:typeof p.blink==="boolean" ? p.blink : defaults.blink,
+      theme:themeChoices.includes(p.theme) ? p.theme : defaults.theme,
     };
   } catch { return {...defaults}; }
 }
+const palettes = {
+  light: { background: "#f7f7f8", foreground: "#151820", cursor: "#2449e8", selectionBackground: "#d7e2ff", black: "#151820", red: "#9b293b", green: "#186548", yellow: "#80520c", blue: "#2449e8", magenta: "#764476", cyan: "#126379", white: "#4e5663", brightBlack: "#5d6471", brightRed: "#a72a3b", brightGreen: "#137752", brightYellow: "#82530b", brightBlue: "#1b48aa", brightMagenta: "#804c87", brightCyan: "#0e6b80", brightWhite: "#151820" },
+  dark: {
+    background:"#15171b", foreground:"#eef0f5", cursor:"#9db8ff", selectionBackground:"#394973",
+    black:"#bbc3d1", red:"#ff8998", green:"#78dfb0", yellow:"#f2ca76", blue:"#96b2ff",
+    magenta:"#e2a8df", cyan:"#7bd0e6", white:"#e4e8f1", brightBlack:"#aeb8c9", brightRed:"#ffa2ac",
+    brightGreen:"#92ecc3", brightYellow:"#f9d795", brightBlue:"#adbeff", brightMagenta:"#efb5ec",
+    brightCyan:"#9ee5f9", brightWhite:"#ffffff"
+  }
+};
 let appearance = loadAppearance();
-const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: 1.30, scrollback: 1500, macOptionIsMeta: true, theme: { background: "#f7f7f8", foreground: "#151820", cursor: "#2449e8", selectionBackground: "#d7e2ff", black: "#151820", red: "#9b293b", green: "#186548", yellow: "#80520c", blue: "#2449e8", magenta: "#764476", cyan: "#126379", white: "#4e5663", brightBlack: "#5d6471", brightRed: "#a72a3b", brightGreen: "#137752", brightYellow: "#82530b", brightBlue: "#1b48aa", brightMagenta: "#804c87", brightCyan: "#0e6b80", brightWhite: "#151820" } });
+const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: 1.30, scrollback: 1500, macOptionIsMeta: true, theme: palettes[resolvedTheme(appearance.theme)] });
 const fit = new FitAddon(), search = new SearchAddon();
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
@@ -364,9 +378,10 @@ id("find").before(settingsButton);
 const settingsDialog = document.createElement("dialog");
 settingsDialog.id = "settings-dialog";
 settingsDialog.setAttribute("aria-labelledby","settings-heading");
-settingsDialog.innerHTML = '<h2 id="settings-heading" tabindex="-1" autofocus>Terminal settings</h2><form method="dialog"><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><small id="font-note" role="status">Changes apply immediately and stay on this device.</small><div class="settings-actions"><button type="button" id="settings-reset">Reset</button><button value="done">Done</button></div></form>';
+settingsDialog.innerHTML = '<h2 id="settings-heading" tabindex="-1" autofocus>Terminal settings</h2><form method="dialog"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><small id="font-note" role="status">Changes apply immediately and stay on this device.</small><div class="settings-actions"><button type="button" id="settings-reset">Reset</button><button value="done">Done</button></div></form>';
 document.querySelector("main").append(settingsDialog);
 function syncSettings() {
+  id("setting-theme").value = appearance.theme;
   id("setting-face").value = appearance.face;
   id("setting-size").value = String(terminal.options.fontSize);
   id("setting-size-label").value = terminal.options.fontSize + " px";
@@ -410,7 +425,16 @@ async function applyTerminalFace() {
     note.textContent = "Font unavailable. Using System Mono instead.";
   }
 }
+function applyTheme() {
+  const theme = resolvedTheme(appearance.theme);
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#181a1f" : "#ffffff");
+  terminal.options.theme = palettes[theme];
+}
+if (systemTheme.addEventListener) systemTheme.addEventListener("change", () => { if (appearance.theme === "system") applyTheme(); });
+else systemTheme.addListener?.(() => { if (appearance.theme === "system") applyTheme(); });
 function applyAppearance(save = true) {
+  applyTheme();
   terminal.options.cursorBlink = appearance.blink;
   document.querySelector("main").style.setProperty("--keyboard-size",String(appearance.keyboard / 100));
   if (save) {
@@ -418,6 +442,10 @@ function applyAppearance(save = true) {
   }
 }
 settingsButton.addEventListener("click",() => { syncSettings(); settingsDialog.showModal(); id("settings-heading").focus({preventScroll:true}); });
+id("setting-theme").addEventListener("change",event => {
+  if (!themeChoices.includes(event.target.value)) return;
+  appearance.theme = event.target.value; applyAppearance();
+});
 id("setting-face").addEventListener("change",event => {
   if (!Object.hasOwn(fonts,event.target.value)) return;
   appearance.face = event.target.value; applyAppearance(); void applyTerminalFace(); resize();
