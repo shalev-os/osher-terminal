@@ -299,69 +299,107 @@ export function mountKeyboard(root, send, shortcuts={}) {
   }};
 }
 
-function setupWorkspaceTabs() {
-  const strip = document.getElementById("workspace-tabs");
-  const state = document.getElementById("state");
-  if (!strip || !state || typeof MutationObserver === "undefined") return;
+export function setupWorkspaceTabs(doc = document, {
+  request = fetch, Observer = MutationObserver, repeat = setInterval
+} = {}) {
+  const strip = doc.getElementById("workspace-tabs");
+  const state = doc.getElementById("state");
+  if (!strip || !state) return;
   const list = strip.querySelector("[data-workspace-list]");
   const add = strip.querySelector("[data-workspace-add]");
   const status = strip.querySelector("[data-workspace-status]");
-  let pending = false, supported = true;
-  let buttons = new Map();
-  const ready = () => state.dataset.ready === "true" && !document.hidden;
-  const block = () => {
-    for (const b of buttons.values()) b.disabled = !ready();
-    add.disabled = true;
+  let polling = false, supported = true, atLimit = false;
+  let action = null, buttons = new Map();
+  const ready = () => state.dataset.ready === "true" && !doc.hidden;
+  const message = text => { status.textContent = text; status.hidden = !text; };
+  const controls = () => {
+    const blocked = !ready() || !!action;
+    for (const b of buttons.values()) b.setAttribute("aria-disabled",String(blocked));
+    add.setAttribute("aria-disabled",String(blocked || atLimit));
+    add.title = atLimit ? "Tab limit reached" : "New tab";
+    strip.setAttribute("aria-busy",String(!!action));
   };
-  const request = async (method="GET",suffix="",id) => {
-    if (!supported || pending || !ready()) return;
-    pending = true;
-    if (method === "POST") status.textContent = "";
+  async function fetchTabs(method="GET",suffix="",id) {
+    const headers = method === "POST" ? {"X-Osher-Workspace":"1"} : {};
+    if (id) headers["X-Osher-Window"] = id;
+    return request("/workspace-tabs"+suffix,{
+      method,headers,mode:"same-origin",credentials:"same-origin",cache:"no-store",
+      redirect:"error",signal:typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(4500) : undefined
+    });
+  }
+  async function render(response) {
+    const {tabs,atLimit:limit} = await response.json();
+    if (!Array.isArray(tabs)) throw new Error("Invalid tab list");
+    const focused = doc.activeElement?.dataset?.workspaceId;
+    const next = new Map();
+    for (const tab of tabs) {
+      if (!/^@[0-9]{1,10}$/.test(tab.id) || !Number.isSafeInteger(tab.index) || tab.index < 0) continue;
+      let b = buttons.get(tab.id);
+      if (!b) {
+        b = doc.createElement("button");
+        b.type = "button";
+        const tabId = tab.id;
+        b.dataset.workspaceId = tabId;
+        b.addEventListener("click",()=>choose("/select",tabId));
+      }
+      b.textContent = "Tab " + (tab.index + 1);
+      b.setAttribute("aria-pressed",String(tab.active===true));
+      next.set(tab.id,b);
+    }
+    if (Array.from(buttons.keys()).join(",") !== Array.from(next.keys()).join(",")) {
+      list.replaceChildren(...next.values());
+      if (focused && next.has(focused)) next.get(focused).focus({preventScroll:true});
+    }
+    buttons = next;
+    atLimit = limit===true;
+    strip.hidden = false;
+    controls();
+  }
+  function choose(suffix,id) {
+    if (!supported || action || !ready()) return;
+    if (suffix==="/new" && atLimit) { message("Tab limit reached."); return; }
+    action = {suffix,id};
+    message("");
+    controls();
+    // Let a periodic GET finish before sending a write. Never drop the click
+    // merely because a read is in flight, or race the backend's busy guard.
+    if (!polling) void apply();
+  }
+  async function apply() {
+    const {suffix,id} = action;
+    const generic = suffix==="/new" ? "Could not open tab. Try again." : "Could not switch tab. Try again.";
     try {
-      const headers = method === "POST" ? {"X-Osher-Workspace":"1"} : {};
-      if (id) headers["X-Osher-Window"] = id;
-      const response = await fetch("/workspace-tabs"+suffix,{
-        method,headers,mode:"same-origin",credentials:"same-origin",cache:"no-store",
-        redirect:"error",signal:AbortSignal.timeout(4500)
-      });
-      if (response.status === 404 && method === "GET") { supported = false; strip.hidden = true; return; }
-      if (!response.ok) throw new Error(response.status===409 ? "Workspace limit reached." : "Workspace action unavailable.");
-      const {tabs,atLimit} = await response.json();
-      if (!Array.isArray(tabs)) throw new Error("Workspace action unavailable.");
-      const focused = document.activeElement?.dataset?.workspaceId;
-      const next = new Map();
-      for (const tab of tabs) {
-        if (!/^@[0-9]{1,10}$/.test(tab.id) || !Number.isSafeInteger(tab.index) || tab.index < 0) continue;
-        let b = buttons.get(tab.id);
-        if (!b) {
-          b = document.createElement("button");
-          b.type = "button";
-          const tabId = tab.id;
-          b.dataset.workspaceId = tabId;
-          b.addEventListener("click",()=>request("POST","/select",tabId));
-        }
-        b.textContent = "Workspace " + (tab.index + 1);
-        b.setAttribute("aria-pressed",String(tab.active===true));
-        b.disabled = !ready();
-        next.set(tab.id,b);
+      if (!ready() || !supported) throw new Error(generic);
+      const response = await fetchTabs("POST",suffix,id);
+      if (!response.ok) {
+        if (response.status===409) { atLimit=true; message("Tab limit reached."); }
+        else if (response.status===429) message("Terminal is busy. Try again.");
+        else if (response.status===401 || response.status===403) message("Access denied. Reconnect and try again.");
+        else message(generic);
+        return;
       }
-      if (Array.from(buttons.keys()).join(",") !== Array.from(next.keys()).join(",")) {
-        list.replaceChildren(...next.values());
-        if (focused && next.has(focused)) next.get(focused).focus({preventScroll:true});
-      }
-      buttons = next;
-      strip.hidden = false;
-      add.disabled = atLimit===true || !ready();
-      if (method === "POST") status.textContent = "Workspace updated.";
-    } catch (error) {
-      if (method === "POST") status.textContent = error?.message || "Workspace action unavailable.";
-    } finally { pending = false; }
-  };
-  add.addEventListener("click",()=>request("POST","/new"));
-  new MutationObserver(()=>{ if(ready()) void request(); else block(); })
-    .observe(state,{attributes:true,attributeFilter:["data-ready"]});
-  document.addEventListener("visibilitychange",()=>{if(ready()) void request(); else block();});
-  setInterval(()=>{ if (supported) void request(); },5000);
-  if (ready()) void request();
+      await render(response);
+    } catch { message(generic); }
+    finally { action=null; controls(); }
+  }
+  async function poll() {
+    if (!supported || polling || action || !ready()) return;
+    polling=true;
+    try {
+      const response = await fetchTabs();
+      if (response.status===404) { supported=false; strip.hidden=true; return; }
+      if (response.ok) await render(response);
+    } catch { /* Keep the last known tabs and any action error. */ }
+    finally {
+      polling=false;
+      if (action) void apply();
+    }
+  }
+  const observe = () => { controls(); if (ready()) void poll(); };
+  add.addEventListener("click",()=>choose("/new"));
+  new Observer(observe).observe(state,{attributes:true,attributeFilter:["data-ready"]});
+  doc.addEventListener("visibilitychange",observe);
+  repeat(poll,5000);
+  observe();
 }
-if (typeof document !== "undefined") setupWorkspaceTabs();
+if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") setupWorkspaceTabs();
