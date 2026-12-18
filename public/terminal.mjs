@@ -328,7 +328,9 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true, cursorStyle:"block", scrollback:1500};
+const cursorStyles = ["block","bar","underline"];
+const scrollbackSizes = [500,1500,3000,5000];
 const lineHeights = [1.15,1.3,1.5];
 const themeChoices = ["light", "dark", "system"];
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
@@ -345,6 +347,8 @@ function loadAppearance() {
       theme:themeChoices.includes(p.theme) ? p.theme : defaults.theme,
       lineHeight:lineHeights.includes(p.lineHeight) ? p.lineHeight : defaults.lineHeight,
       repeatBackspace:typeof p.repeatBackspace === "boolean" ? p.repeatBackspace : defaults.repeatBackspace,
+      cursorStyle:cursorStyles.includes(p.cursorStyle) ? p.cursorStyle : defaults.cursorStyle,
+      scrollback:scrollbackSizes.includes(p.scrollback) ? p.scrollback : defaults.scrollback,
     };
   } catch { return {...defaults}; }
 }
@@ -359,7 +363,7 @@ const palettes = {
   }
 };
 let appearance = loadAppearance();
-const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: 1500, macOptionIsMeta: true, theme: palettes[resolvedTheme(appearance.theme)] });
+const terminal = new Terminal({ cursorBlink: appearance.blink, cursorStyle: appearance.cursorStyle, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: appearance.scrollback, macOptionIsMeta: true, theme: palettes[resolvedTheme(appearance.theme)] });
 const fit = new FitAddon(), search = new SearchAddon();
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
@@ -376,10 +380,13 @@ const settingsDialog = document.createElement("dialog");
 settingsDialog.id = "settings-dialog";
 settingsDialog.setAttribute("aria-labelledby","settings-heading");
 settingsDialog.innerHTML = `
-  <h2 id="settings-heading" tabindex="-1" autofocus>Terminal settings</h2>
+  <div class="settings-drawer-heading">
+    <h2 id="settings-heading" tabindex="-1" autofocus>Terminal settings</h2>
+    <button type="button" id="settings-close" aria-label="Close settings" title="Close settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
   <form method="dialog">
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9 5l6 14M5.5 14h7M16 16h5m-2.5-2.5v5"/></svg><span><strong>Appearance</strong><small>Theme, typeface, and text size</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing and cursor</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing, cursor, and scrollback</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><div class="setting-row"><label for="setting-cursor">Cursor shape</label><select id="setting-cursor"><option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option></select></div><div class="setting-row"><label for="setting-scrollback">Scrollback lines</label><select id="setting-scrollback" aria-describedby="scrollback-hint"><option value="500">500</option><option value="1500">1,500</option><option value="3000">3,000</option><option value="5000">5,000</option></select></div><small id="scrollback-hint">Reducing this limit discards the oldest lines from this browser’s terminal history.</small></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div></div></details>
     <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
     <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
@@ -393,6 +400,8 @@ function syncSettings() {
   id("setting-size-label").value = terminal.options.fontSize + " px";
   id("setting-keys").value = String(appearance.keyboard);
   id("setting-blink").checked = appearance.blink;
+  id("setting-cursor").value = appearance.cursorStyle;
+  id("setting-scrollback").value = String(appearance.scrollback);
   id("setting-spacing").value = String(appearance.lineHeight);
   id("setting-language").value = id("keys").dataset.language || "en";
   id("setting-repeat").checked = appearance.repeatBackspace;
@@ -445,6 +454,8 @@ else systemTheme.addListener?.(() => { if (appearance.theme === "system") applyT
 function applyAppearance(save = true) {
   applyTheme();
   terminal.options.cursorBlink = appearance.blink;
+  terminal.options.cursorStyle = appearance.cursorStyle;
+  terminal.options.scrollback = appearance.scrollback;
   terminal.options.lineHeight = appearance.lineHeight;
   document.querySelector("main").style.setProperty("--keyboard-size",String(appearance.keyboard / 100));
   if (save) {
@@ -459,7 +470,26 @@ settingsButton.addEventListener("click",() => {
   settingsDialog.scrollTop = 0;
   id("settings-heading").focus({preventScroll:true});
 });
-settingsDialog.addEventListener("close",() => settingsButton.setAttribute("aria-expanded","false"));
+id("settings-close").addEventListener("click",() => settingsDialog.close());
+function isDrawerBackdrop(event) {
+  if (event.target !== settingsDialog) return false;
+  const {left,right,top,bottom} = settingsDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+let pressedBackdrop = false;
+settingsDialog.addEventListener("pointerdown",event => {
+  pressedBackdrop = event.isPrimary && event.button === 0 && isDrawerBackdrop(event);
+});
+settingsDialog.addEventListener("pointercancel",() => { pressedBackdrop = false; });
+settingsDialog.addEventListener("click",event => {
+  if (pressedBackdrop && isDrawerBackdrop(event)) settingsDialog.close();
+  pressedBackdrop = false;
+});
+settingsDialog.addEventListener("close",() => {
+  pressedBackdrop = false;
+  settingsButton.setAttribute("aria-expanded","false");
+  settingsButton.focus({preventScroll:true});
+});
 id("setting-spacing").addEventListener("change",event => {
   const value = Number(event.target.value);
   if (!lineHeights.includes(value)) return;
@@ -481,6 +511,15 @@ id("setting-keys").addEventListener("change",event => {
   const n = Number(event.target.value);
   if (![90,100,110,120].includes(n)) return;
   appearance.keyboard = n; applyAppearance();
+});
+id("setting-cursor").addEventListener("change",event => {
+  if (!cursorStyles.includes(event.target.value)) return;
+  appearance.cursorStyle = event.target.value; applyAppearance();
+});
+id("setting-scrollback").addEventListener("change",event => {
+  const value = Number(event.target.value);
+  if (!scrollbackSizes.includes(value)) return;
+  appearance.scrollback = value; applyAppearance();
 });
 id("setting-blink").addEventListener("change",event => {
   appearance.blink = event.target.checked; applyAppearance();
