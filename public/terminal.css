@@ -540,7 +540,7 @@ main {
   --glass-depth:inset 0 1px #ffffff23,0 1px 2px #0005;
   --glass-edge:inset 0 1px #ffffff15,0 2px 8px #0004;
 }
-:root[data-theme="dark"] :is(.bar,.terminal-window-bar,#keys,.terminal-window > .tools,#paste-dialog,#copy-dialog,#settings-dialog) {
+:root[data-theme="dark"] :is(.terminal-window-bar,#keys,.terminal-window > .tools,#paste-dialog,#copy-dialog,#settings-dialog) {
   color:var(--ink);
   background:var(--glass-surface);
   border-color:var(--line);
@@ -592,7 +592,7 @@ main {
     --glass-edge:none;
     --glass-rim:#8c93a5;
   }
-  :root[data-theme="dark"] :is(.bar,.terminal-window-bar,#keys,.terminal-window > .tools,#paste-dialog,#copy-dialog,#settings-dialog) {
+  :root[data-theme="dark"] :is(.terminal-window-bar,#keys,.terminal-window > .tools,#paste-dialog,#copy-dialog,#settings-dialog) {
     -webkit-backdrop-filter:none;
     backdrop-filter:none;
   }
