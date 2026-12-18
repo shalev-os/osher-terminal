@@ -20,7 +20,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run check:entrypoint
       - run: npm test
+      - run: npm run test:layout
       - run: node --check public/connection.mjs && node --check public/terminal.mjs && node --check gateway.mjs
       - run: sh scripts/test-attach-session.sh
 
