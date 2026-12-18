@@ -83,18 +83,25 @@ const keyboardRows = [
     ...arrowKeys],
 ];
 const layer = (label, target, weight) => ({label, layer:target, weight});
+const languageKey = () => layer("🌐","language",1.15);
 const mobileRows = {
   letters:[
     pairRow("qwertyuiop","QWERTYUIOP"),
     pairRow("asdfghjkl","ASDFGHJKL"),
     [modifier("⇧ Shift","shift",1.4), ...pairRow("zxcvbnm","ZXCVBNM"), key("⌫","\x7f",1.4)],
-    [layer("123","numbers",1.45), layer("⌘","console",1.15), key("Space"," ",4.6), key("Enter","\r",1.7)],
+    [languageKey(), layer("123","numbers",1.25), layer("⌘","console",1.1), key("Space"," ",4.1), key("Enter","\r",1.55)],
+  ],
+  hebrew:[
+    pairRow("/'קראטוןםפ","/'קראטוןםפ"),
+    pairRow("שדגכעיחלךף","שדגכעיחלךף"),
+    [...pairRow("זסבהנמצתץ","זסבהנמצתץ"), key("⌫","\x7f",1.4)],
+    [languageKey(), layer("123","numbers",1.25), layer("⌘","console",1.1), key("Space"," ",4.1), key("Enter","\r",1.55)],
   ],
   numbers:[
     pairRow("1234567890","1234567890"),
     pairRow('-/:;()$&@"','-/:;()$&@"'),
     [...pairRow(".,?!'","<>?~'"), key("⌫","\x7f",1.5)],
-    [layer("ABC","letters",1.45), layer("⌘","console",1.15), key("Space"," ",4.6),key("Enter","\r",1.7)],
+    [languageKey(), layer("ABC","letters",1.25), layer("⌘","console",1.1), key("Space"," ",4.1),key("Enter","\r",1.55)],
   ],
 };
 const fnCodes = {"←":"\x1b[H","→":"\x1b[F","↑":"\x1b[5~","↓":"\x1b[6~","⌫":"\x1b[3~",Enter:"\x1b[2~"};
@@ -159,10 +166,19 @@ export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTi
 export function mountKeyboard(root, send, shortcuts={}) {
   const mods = {shift:false,ctrl:false,alt:false,caps:false,fn:false,cmd:false};
   const tracked = [];
+  const keyboardLanguageKey = "osher-terminal-keyboard-language-v1";
+  let language = "en";
+  try { if (localStorage.getItem(keyboardLanguageKey) === "he") language = "he"; } catch { /* Default to English. */ }
+  root.dataset.language = language;
   const repeaters = [];
   function paint() {
     for (const [item,button,legend] of tracked) {
-      if (item.mod) button.setAttribute("aria-pressed",String(mods[item.mod]));
+      if (item.layer === "language") button.setAttribute("aria-label",language === "he" ? "Switch to English" : "Switch to Hebrew");
+      else if (item.layer === "letters") {
+        legend.textContent = language === "he" ? "אבג" : "ABC";
+        button.setAttribute("aria-label", language === "he" ? "חזרה לאותיות" : "Back to letters");
+      }
+      else if (item.mod) button.setAttribute("aria-pressed",String(mods[item.mod]));
       else if (item.shifted) legend.textContent = (/^[a-z]$/.test(item.label) ? mods.shift !== mods.caps : mods.shift) ? item.shifted : item.label;
     }
   }
@@ -173,7 +189,16 @@ export function mountKeyboard(root, send, shortcuts={}) {
     mods.shift=mods.ctrl=mods.alt=mods.fn=mods.cmd=false;
     root.dataset.layer = target;
     paint();
-    if (focus) root.querySelector(target === "console" ? ".console-back" : ".mobile-" + target + " .layer-key")?.focus({preventScroll:true});
+    if (focus) {
+      const layout = target === "letters" && language === "he" ? "hebrew" : target;
+      root.querySelector(target === "console" ? ".console-back" : ".mobile-" + layout + " .layer-key")?.focus({preventScroll:true});
+    }
+  };
+  const switchLanguage = focus => {
+    language = language === "en" ? "he" : "en";
+    root.dataset.language = language;
+    try { localStorage.setItem(keyboardLanguageKey,language); } catch { /* The switch still works. */ }
+    showLayer("letters",focus);
   };
   function mountRows(rows, group) {
     rows.forEach((items,index) => {
@@ -203,8 +228,8 @@ export function mountKeyboard(root, send, shortcuts={}) {
         legend.replaceChildren(drawing);
       }
       button.append(legend);
-      if (/^[a-z]$/.test(item.label) && item.shifted) button.classList.add("letter-key");
-      if (item.layer) { button.classList.add("layer-key"); if (item.layer === "console") button.setAttribute("aria-label","Console keys"); }
+      if (/^[a-z\u05d0-\u05ea]$/.test(item.label) && item.shifted) button.classList.add("letter-key");
+      if (item.layer) { button.classList.add("layer-key"); if (item.layer === "console") button.setAttribute("aria-label","Console keys"); if (item.layer === "language") button.classList.add("language-key"); }
       if (face) { button.setAttribute("aria-label",face[1]); button.title=face[1]; button.classList.add("symbol-key"); }
       button.style.setProperty("--weight",item.weight);
       if (item.mod) button.dataset.mod = item.mod;
@@ -215,6 +240,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       else if (item.label === "←") button.setAttribute("aria-label","Left");
       else if (item.label === "→") button.setAttribute("aria-label","Right");
       function press() {
+        if (item.layer === "language") { switchLanguage(button.matches(":focus-visible")); return; }
         if (item.layer) { showLayer(item.layer, button.matches(":focus-visible")); return; }
         if (item.mod) mods[item.mod] = !mods[item.mod];
         else {
