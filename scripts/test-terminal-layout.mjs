@@ -8,8 +8,8 @@ import {once} from "node:events";
 import {setTimeout as nap} from "node:timers/promises";
 
 const url="http://127.0.0.1:18765";
-async function eventually(probe,description) {
-  for(let attempt=0;attempt<160;attempt++){
+async function eventually(probe,description,attempts=160) {
+  for(let attempt=0;attempt<attempts;attempt++){
     const found=await probe().catch(()=>null);
     if(found) return found;
     await nap(75);
@@ -37,7 +37,7 @@ try{
     "--headless=new","--disable-gpu","--disable-dev-shm-usage","--no-sandbox",
     "--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"
   ]);
-  const port=await eventually(async()=> Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome debugging port");
+  const port=await eventually(async()=> Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"Chrome debugging port",480);
   const page=await eventually(async()=> (await (await fetch("http://127.0.0.1:"+port+"/json/list")).json()).find(item=>item.type==="page"),"Chrome page");
   socket=new WebSocket(page.webSocketDebuggerUrl);
   await once(socket,"open",{signal:AbortSignal.timeout(10_000)});
