@@ -237,3 +237,24 @@ main{
   #keys{--touch-height:35px;gap:3px}
   main{min-height:0}
 }
+
+/* Match the shell, toolbar and keyboard glass without washing out terminal text. */
+main {
+  --glass-surface:linear-gradient(152deg,rgba(255,255,255,.84),rgba(201,201,208,.34));
+  --glass-edge:inset 0 1px 0 rgba(255,255,255,.90),0 2px 9px rgba(22,22,27,.08);
+}
+.bar,.tools,.terminal-window-bar,#keys,#paste-dialog {
+  background:var(--glass-surface);
+  -webkit-backdrop-filter:blur(14px) saturate(1.12);
+  backdrop-filter:blur(14px) saturate(1.12);
+  box-shadow:var(--glass-edge);
+}
+.bar{border-bottom-color:var(--glass-rim)}
+.terminal-window{box-shadow:var(--glass-edge)}
+#paste-dialog .paste-actions button,#paste-value,#keys .console-back {
+  background:var(--glass-fill);border-color:var(--glass-rim);color:var(--glass-ink);box-shadow:var(--glass-depth)
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+  .bar,.tools,.terminal-window-bar,#keys,#paste-dialog {background:#ededf0;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+  #paste-dialog .paste-actions button,#paste-value,#keys .console-back {background:#dedee3;border-color:#76767f;box-shadow:none}
+}
