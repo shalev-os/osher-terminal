@@ -314,3 +314,5 @@ main {
   #keys .mobile-navigation .key-row{justify-content:center;gap:6px}
   #keys .mobile-navigation .key-row button{flex:0 0 48px;min-height:44px}
 }
+
+#keys [data-delete-key]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
