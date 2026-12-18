@@ -151,6 +151,7 @@ try{
       }),
       trailing: outer.right - rect.right < 12 && rect.left >= reconnect.getBoundingClientRect().right,
       noOverflow: document.documentElement.scrollWidth <= innerWidth,
+      noZoomButtons: !tools.querySelector("#up,#down"),
       lastButton: tools.querySelector('button:last-child') !== null && [...tools.querySelectorAll('button')].at(-1) === menu,
       symbol: menu.querySelector('path').getAttribute('d')
     };
@@ -158,7 +159,7 @@ try{
   for (const [width,height,mobile] of [[320,660,true],[390,844,true],[844,390,true],[1280,900,false]]) {
     await call("Emulation.setDeviceMetricsOverride",{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:mobile?2:1,mobile});
     const current = await menuLayout();
-    assert(current.iconsFit && current.trailing && current.noOverflow && current.lastButton, JSON.stringify({width,...current}));
+    assert(current.iconsFit && current.trailing && current.noOverflow && current.noZoomButtons && current.lastButton, JSON.stringify({width,...current}));
     assert.match(current.symbol,/^M4\.5 6\.5h15m-15 5\.5h15m-15 5\.5h15$/);
   }
   await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
@@ -169,6 +170,11 @@ try{
   await tap("#settings-dialog details:first-of-type summary");
   assert.equal(await run("document.querySelector('#settings-dialog details:first-of-type').open"),true);
   assert.notEqual(await run("document.activeElement.id"),"setting-face");
+  await run(`(() => {
+    const size = document.getElementById('setting-size');
+    size.value='18';size.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  assert.equal(await run("document.getElementById('setting-size-label').value"),"18 px");
   await tap("#settings-dialog details:nth-of-type(2) summary");
   assert.equal(await run("document.querySelectorAll('#settings-dialog details[open]').length"),1);
   await run(`(() => {

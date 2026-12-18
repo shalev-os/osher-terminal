@@ -705,9 +705,6 @@ function setFontSize(size,save = true) {
   syncSettings();
   resize();
 }
-function changeFont(amount) { setFontSize(terminal.options.fontSize + amount); }
-id("up").addEventListener("click", () => changeFont(1));
-id("down").addEventListener("click", () => changeFont(-1));
 id("find").addEventListener("submit", event => { event.preventDefault(); if(id("query").value) search.findNext(id("query").value,{regex:false}); });
 reconnectButton.addEventListener("click", () => {
   if (reloadForAccess) location.reload();
