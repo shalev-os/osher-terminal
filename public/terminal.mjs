@@ -33,19 +33,70 @@ const send = (type, data) => {
   socket.send(enc.encode(type + data));
 };
 const resize = () => { fit.fit(); send("1", JSON.stringify({columns:terminal.cols, rows:terminal.rows})); };
+const pasteButton = document.createElement("button");
+pasteButton.type = "button";
+pasteButton.id = "paste-button";
+pasteButton.className = "icon-action";
+pasteButton.setAttribute("aria-label", "Paste into terminal");
+pasteButton.title = "Paste into terminal";
+pasteButton.disabled = true;
+pasteButton.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2m-8 8h8m-8 4h5"/></svg>';
+id("reconnect").before(pasteButton);
+const pasteDialog = document.createElement("dialog");
+pasteDialog.id = "paste-dialog";
+pasteDialog.setAttribute("aria-labelledby","paste-heading");
+pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off"></textarea><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
+document.querySelector("main").append(pasteDialog);
+const pasteValue = id("paste-value");
+const pasteNote = id("paste-note");
+function preparePaste(input, bracketed) {
+  const value = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+  if (!value) return {message:"No text to paste."};
+  if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(value)) return {message:"Control characters cannot be pasted. Review the text."};
+  if (!bracketed && /[\n\t]/.test(value)) return {message:"This shell accepts one line at a time. Review the text."};
+  if (enc.encode(value).length > 16384) return {message:"This text is too long. Paste it in smaller parts."};
+  return {value};
+}
+function insertPaste(text) {
+  if (pasteButton.disabled) return "Reconnect before pasting.";
+  const result = preparePaste(text, terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode);
+  if (result.message) return result.message;
+  terminal.paste(result.value);
+  return null;
+}
+function reviewPaste(text = "", message = "Paste text here, then choose Insert.") {
+  if (!pasteDialog.open) pasteDialog.showModal();
+  pasteValue.value = text;
+  pasteNote.textContent = message;
+  pasteValue.focus();
+}
+async function readClipboard() {
+  if (pasteButton.disabled) return;
+  let text;
+  try { text = await navigator.clipboard.readText(); }
+  catch { reviewPaste(); return; }
+  const error = insertPaste(text);
+  if (error) reviewPaste(text, error);
+}
+pasteButton.addEventListener("click", readClipboard);
+id("paste-cancel").addEventListener("click", () => pasteDialog.close());
+id("paste-insert").addEventListener("click", () => {
+  const error = insertPaste(pasteValue.value);
+  if (error) pasteNote.textContent = error;
+  else pasteDialog.close();
+});
+pasteDialog.addEventListener("close", () => { pasteValue.value = ""; });
 const keyboard = mountKeyboard(id("keys"), data => send("0", data), {
   async copy() {
     const selected = terminal.getSelection();
     try { if (selected) await navigator.clipboard.writeText(selected); } catch { /* Native copy remains available. */ }
   },
-  async paste() {
-    try { const value = await navigator.clipboard.readText(); if (value) terminal.paste(value); } catch { /* Native paste remains available. */ }
-  },
+  paste: readClipboard,
 });
 let clearOnFrame = true;
 const connection = resilientConnection({
   visible: () => !document.hidden, online: () => navigator.onLine,
-  status(text, ready) { id("state").textContent = ready ? "Live" : text; id("state").dataset.ready = String(ready); id("state").dataset.offline = String(text === "Offline"); keyboard.setReady(ready); },
+  status(text, ready) { id("state").textContent = ready ? "Live" : text; id("state").dataset.ready = String(ready); id("state").dataset.offline = String(text === "Offline"); keyboard.setReady(ready); pasteButton.disabled = !ready; },
   restored(socket) {
     clearOnFrame = true;
     fit.fit();
