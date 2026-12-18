@@ -23,3 +23,4 @@ jobs:
       - run: npm test
       - run: node --check public/connection.mjs && node --check public/terminal.mjs && node --check gateway.mjs
       - run: sh scripts/test-attach-session.sh
+      - run: python3 -B ops/terminal-ui-pull/test_pull_terminal_ui.py

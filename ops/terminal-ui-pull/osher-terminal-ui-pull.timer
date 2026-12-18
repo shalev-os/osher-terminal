@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a validated Osher Terminal UI every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=45s
+Unit=osher-terminal-ui-pull.service
+
+[Install]
+WantedBy=timers.target

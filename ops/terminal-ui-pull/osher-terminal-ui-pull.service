@@ -1,0 +1,29 @@
+[Unit]
+Description=Pull a validated Osher Terminal UI from public GitHub
+Wants=network-online.target
+After=network-online.target
+ConditionPathIsSymbolicLink=/opt/osher-web-terminal/public
+
+[Service]
+Type=oneshot
+User=osher-ui-deploy
+Group=osher-ui-deploy
+StateDirectory=osher-terminal-ui
+StateDirectoryMode=0755
+UMask=0022
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/osher-terminal/pull_terminal_ui.py --apply
+TimeoutStartSec=110
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
