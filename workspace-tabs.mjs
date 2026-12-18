@@ -51,26 +51,41 @@ export function createWorkspaceHandler({origin, run} = {}) {
   const list = async () => parseWindows(await run("list-windows","-t","="+sessionName,
     "-F","#{session_id} #{window_id} #{window_index} #{window_active}"));
   return async (req,res) => {
-    if (!["/workspace-tabs","/workspace-tabs/new","/workspace-tabs/select"].includes(req.url)) return false;
+    if (!["/workspace-tabs","/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"].includes(req.url)) return false;
     if (!run) { json(res,404,{error:"disabled"}); return true; }
     const listing = req.url === "/workspace-tabs";
     const selecting = req.url === "/workspace-tabs/select";
+    const closing = req.url === "/workspace-tabs/close";
     if (req.method !== (listing ? "GET" : "POST")) { json(res,405,{error:"method"}); return true; }
     if (!listing && (req.headers.origin !== origin || req.headers["x-osher-workspace"] !== "1" ||
         req.headers["transfer-encoding"] || (req.headers["content-length"] && req.headers["content-length"] !== "0"))) {
       json(res,403,{error:"request"}); return true;
     }
     const id = req.headers["x-osher-window"];
-    if (selecting && (typeof id !== "string" || !windowPattern.test(id))) {
+    if ((selecting || closing) && (typeof id !== "string" || !windowPattern.test(id))) {
       json(res,400,{error:"window"}); return true;
     }
     if (busy) { json(res,429,{error:"busy"}); return true; }
     busy = true;
     try {
       let state = await list();
-      if (selecting) {
+      if (selecting || closing) {
         if (!state.tabs.some(tab => tab.id === id)) { json(res,404,{error:"window"}); return true; }
-        await run("select-window","-t",state.session+":"+id);
+        const target = state.session+":"+id;
+        if (closing) {
+          if (state.tabs.length <= 1) { json(res,409,{error:"last"}); return true; }
+          // Re-check in tmux's own command queue: panes can exit outside this
+          // handler's busy guard. Never kill a window shared by another session.
+          // -F evaluates a tmux format, not a shell command.
+          const guard = "#{&&:#{==:#{session_id},"+state.session+"},#{&&:#{==:#{window_id},"+id+
+            "},#{&&:#{>:#{session_windows},1},#{==:#{window_linked},0}}}}";
+          await run("if-shell","-F","-t",target,guard,"kill-window -t '"+target+"'");
+          state = await list();
+          if (state.tabs.some(tab => tab.id === id)) { json(res,409,{error:"close-conflict"}); return true; }
+          json(res,200,{tabs:state.tabs,atLimit:state.tabs.length>=limit});
+          return true;
+        }
+        await run("select-window","-t",target);
       } else if (!listing) {
         if (state.tabs.length >= limit) { json(res,409,{error:"limit"}); return true; }
         // Spawn an ordinary Bash under the existing tmux server UID. Neither

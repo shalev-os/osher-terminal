@@ -134,7 +134,9 @@ console.log("Phone keyboard symbols and arrows passed.");
   const requests=[];
   let timer;
   class Observer { constructor(cb){listeners.push(cb);} observe(){} }
+  let approved = false, closePrompt;
   setupWorkspaceTabs(target,{
+    confirmClose: text => { closePrompt=text; return approved; },
     Observer,repeat:cb=>{timer=cb;},
     request:(url,opts)=>new Promise(resolve=>requests.push({url,opts,resolve}))
   });
@@ -143,8 +145,8 @@ console.log("Phone keyboard symbols and arrows passed.");
   const ok=({limited=false,next=tabs}={})=>({ok:true,json:async()=>({tabs:next,atLimit:limited})});
   requests[0].resolve(ok()); await tick();
   assert.equal(strip.hidden,false);
-  assert.deepEqual(list.children.map(b=>b.textContent),["Tab 1","Tab 2"]);
-  assert.equal(list.children[0].attrs["aria-pressed"],"true");
+  assert.deepEqual(list.children.map(b=>b.children[0].textContent),["Tab 1","Tab 2"]);
+  assert.equal(list.children[0].children[0].attrs["aria-pressed"],"true");
   assert.equal(add.attrs["aria-disabled"],"false");
   timer(); assert.equal(requests.length,2);
   add.listeners.click(); add.listeners.click();
@@ -162,14 +164,32 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(status.hidden,false);
   assert.match(status.textContent,/Could not open tab/);
   assert.equal(add.attrs["aria-disabled"],"false");
-  list.children[1].listeners.click();
+  list.children[1].children[0].listeners.click();
   assert.equal(requests[3].url,"/workspace-tabs/select");
   assert.equal(requests[3].opts.headers["X-Osher-Window"],"@2");
   requests[3].resolve(ok({limited:true,next:[{...tabs[0],active:false},{...tabs[1],active:true}]})); await tick();
-  assert.equal(list.children[1].attrs["aria-pressed"],"true");
+  assert.equal(list.children[1].children[0].attrs["aria-pressed"],"true");
   assert.equal(add.attrs["aria-disabled"],"true");
   assert.equal(status.hidden,true);
   add.listeners.click();
   assert.equal(status.textContent,"Tab limit reached.");
   assert.equal(requests.length,4);
+  const close = list.children[1].children[1];
+  assert.equal(close.hidden,false);
+  assert.equal(close.attrs["aria-label"],"Close Tab 2");
+  close.listeners.click();
+  assert.match(closePrompt,/Any jobs running in this tab will be terminated/);
+  assert.equal(requests.length,4,"cancelled confirmation sends no request");
+  approved=true;
+  target.activeElement=close;
+  close.listeners.click();
+  assert.equal(requests[4].url,"/workspace-tabs/close");
+  assert.equal(requests[4].opts.referrerPolicy,"origin");
+  assert.equal(requests[4].opts.headers["X-Osher-Window"],"@2");
+  assert.equal(requests[4].opts.body,undefined);
+  requests[4].resolve(ok({next:[tabs[0]]})); await tick();
+  assert.equal(list.children[0].children[0].focused,true);
+  assert.equal(list.children[0].children[1].hidden,true);
+  list.children[0].children[1].listeners.click();
+  assert.equal(requests.length,5,"last tab cannot be closed by the UI");
 }

@@ -300,7 +300,8 @@ export function mountKeyboard(root, send, shortcuts={}) {
 }
 
 export function setupWorkspaceTabs(doc = document, {
-  request = fetch, Observer = MutationObserver, repeat = setInterval
+  request = fetch, Observer = MutationObserver, repeat = setInterval,
+  confirmClose = prompt => window.confirm(prompt)
 } = {}) {
   const strip = doc.getElementById("workspace-tabs");
   const state = doc.getElementById("state");
@@ -314,7 +315,11 @@ export function setupWorkspaceTabs(doc = document, {
   const message = text => { status.textContent = text; status.hidden = !text; };
   const controls = () => {
     const blocked = !ready() || !!action;
-    for (const b of buttons.values()) b.setAttribute("aria-disabled",String(blocked));
+    for (const {select,close} of buttons.values()) {
+      select.setAttribute("aria-disabled",String(blocked));
+      close.setAttribute("aria-disabled",String(blocked || buttons.size < 2));
+      close.hidden = buttons.size < 2;
+    }
     add.setAttribute("aria-disabled",String(blocked || atLimit));
     add.title = atLimit ? "Tab limit reached" : "New tab";
     strip.setAttribute("aria-busy",String(!!action));
@@ -333,25 +338,46 @@ export function setupWorkspaceTabs(doc = document, {
   async function render(response) {
     const {tabs,atLimit:limit} = await response.json();
     if (!Array.isArray(tabs)) throw new Error("Invalid tab list");
-    const focused = doc.activeElement?.dataset?.workspaceId;
+    const focused = doc.activeElement;
+    const focusId = focused?.dataset?.workspaceId;
     const next = new Map();
     for (const tab of tabs) {
       if (!/^@[0-9]{1,10}$/.test(tab.id) || !Number.isSafeInteger(tab.index) || tab.index < 0) continue;
-      let b = buttons.get(tab.id);
-      if (!b) {
-        b = doc.createElement("button");
-        b.type = "button";
+      let entry = buttons.get(tab.id);
+      if (!entry) {
+        const row = doc.createElement("span");
+        row.className = "workspace-tab";
+        const select = doc.createElement("button");
+        const close = doc.createElement("button");
+        select.type = close.type = "button";
         const tabId = tab.id;
-        b.dataset.workspaceId = tabId;
-        b.addEventListener("click",()=>choose("/select",tabId));
+        select.dataset.workspaceId = close.dataset.workspaceId = tabId;
+        close.dataset.workspaceClose = "";
+        close.textContent = "×";
+        select.addEventListener("click",()=>choose("/select",tabId));
+        close.addEventListener("click",()=>{
+          if (!supported || action || !ready() || buttons.size < 2) return;
+          if (confirmClose("Close "+select.textContent+"? Any jobs running in this tab will be terminated.")) {
+            choose("/close",tabId);
+          }
+        });
+        row.replaceChildren(select,close);
+        entry = {row,select,close};
       }
-      b.textContent = "Tab " + (tab.index + 1);
-      b.setAttribute("aria-pressed",String(tab.active===true));
-      next.set(tab.id,b);
+      entry.select.textContent = "Tab " + (tab.index + 1);
+      entry.close.setAttribute("aria-label","Close "+entry.select.textContent);
+      entry.close.title = "Close "+entry.select.textContent;
+      entry.select.setAttribute("aria-pressed",String(tab.active===true));
+      next.set(tab.id,entry);
     }
     if (Array.from(buttons.keys()).join(",") !== Array.from(next.keys()).join(",")) {
-      list.replaceChildren(...next.values());
-      if (focused && next.has(focused)) next.get(focused).focus({preventScroll:true});
+      list.replaceChildren(...Array.from(next.values(), entry=>entry.row));
+      if (focusId) {
+        const match = next.get(focusId);
+        const fallback = next.get(tabs.find(tab=>tab.active)?.id)?.select || add;
+        const restore = match ? (focused===match.close && next.size>1 ? match.close : match.select) : fallback;
+        restore.focus({preventScroll:true});
+      }
     }
     buttons = next;
     atLimit = limit===true;
@@ -361,6 +387,7 @@ export function setupWorkspaceTabs(doc = document, {
   function choose(suffix,id) {
     if (!supported || action || !ready()) return;
     if (suffix==="/new" && atLimit) { message("Tab limit reached."); return; }
+    if (suffix==="/close" && (!buttons.has(id) || buttons.size < 2)) return;
     action = {suffix,id};
     message("");
     controls();
@@ -370,12 +397,17 @@ export function setupWorkspaceTabs(doc = document, {
   }
   async function apply() {
     const {suffix,id} = action;
-    const generic = suffix==="/new" ? "Could not open tab. Try again." : "Could not switch tab. Try again.";
+    const generic = suffix==="/new" ? "Could not open tab. Try again." :
+      suffix==="/close" ? "Could not close tab. Try again." : "Could not switch tab. Try again.";
     try {
       if (!ready() || !supported) throw new Error(generic);
       const response = await fetchTabs("POST",suffix,id);
       if (!response.ok) {
-        if (response.status===409) { atLimit=true; message("Tab limit reached."); }
+        if (response.status===409 && suffix==="/new") { atLimit=true; message("Tab limit reached."); }
+        else if (response.status===409 && suffix==="/close") {
+          const {error} = await response.json();
+          message(error==="last" ? "The last tab cannot be closed." : "This tab could not be safely closed.");
+        }
         else if (response.status===429) message("Terminal is busy. Try again.");
         else if (response.status===401 || response.status===403) message("Access denied. Reconnect and try again.");
         else message(generic);

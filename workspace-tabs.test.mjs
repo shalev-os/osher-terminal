@@ -36,6 +36,19 @@ assert.equal((await harness(h,{method:"POST",url:"/workspace-tabs/select",header
 assert.ok(args.some(a=>a[0]==="select-window" && a[2]==="$1:@3"));
 assert.equal((await harness(h,{method:"POST",url:"/workspace-tabs/new",headers})).status,200);
 assert.ok(args.some(a=>a[0]==="new-window" && a.includes("$1:") && a.slice(-2).join(" ")==="/bin/bash -i"));
+const close = (handler,id,overrides={}) => harness(handler,{method:"POST",url:"/workspace-tabs/close",
+  headers:{...headers,"x-osher-window":id,...overrides}});
+assert.equal((await close(h,"@2",{origin:"null"})).status,403);
+assert.equal((await close(h,"@2",{"x-osher-workspace":"0"})).status,403);
+assert.equal((await close(h,"@2",{"transfer-encoding":"chunked"})).status,403);
+assert.equal((await close(h,"@2;kill-server")).status,400);
+assert.equal((await close(h,"@9")).status,404);
+assert.equal((await close(h,"@2")).body.error,"close-conflict");
+const single=createWorkspaceHandler({origin,run:async cmd=>{
+  assert.equal(cmd,"list-windows");
+  return "$1 @2 0 1\n";
+}});
+assert.equal((await close(single,"@2")).body.error,"last");
 const max=Array.from({length:8},(_,n)=>"$1 @"+n+" "+n+" "+Number(n===0)).join("\n");
 const limited=createWorkspaceHandler({origin,run:async a=>{assert.equal(a,"list-windows");return max;}});
 assert.equal((await harness(limited,{method:"POST",url:"/workspace-tabs/new",headers})).status,409);
@@ -73,6 +86,8 @@ if (process.argv.includes("--tmux")) {
     assert.equal(initial.status,200);
     assert.equal(initial.body.tabs.length,1);
     assert.equal((await harness(handler,{method:"POST",url:"/workspace-tabs/select",headers:{...headers,"x-osher-window":unrelated}})).status,404);
+    assert.equal((await close(handler,unrelated)).status,404);
+    assert.equal((await close(handler,initial.body.tabs[0].id)).body.error,"last");
     const created=await harness(handler,{method:"POST",url:"/workspace-tabs/new",headers});
     assert.equal(created.status,200);
     assert.equal(created.body.tabs.length,2);
@@ -81,7 +96,27 @@ if (process.argv.includes("--tmux")) {
     assert.equal(switched.status,200);
     assert.equal(switched.body.tabs.find(x=>x.active).id,old);
     assert.equal(local("list-windows","-t","=unrelated","-F","#{window_id}").trim(),unrelated);
-    console.log("Real isolated tmux: create/switch, preserve original workspace, and exclude unrelated sessions passed.");
+    const fresh=created.body.tabs.find(x=>x.id!==old).id;
+    const selected=await harness(handler,{method:"POST",url:"/workspace-tabs/select",headers:{...headers,"x-osher-window":fresh}});
+    assert.equal(selected.body.tabs.find(x=>x.active).id,fresh);
+    local("link-window","-s","osher-web:"+fresh,"-t","unrelated:");
+    assert.equal((await close(handler,fresh)).body.error,"close-conflict");
+    assert.ok(local("list-windows","-t","=unrelated","-F","#{window_id}").includes(fresh));
+    local("unlink-window","-t","unrelated:"+fresh);
+    const closed=await close(handler,fresh);
+    assert.equal(closed.status,200,JSON.stringify(closed.body));
+    assert.deepEqual(closed.body.tabs.map(({id,active})=>({id,active})),[{id:old,active:true}]);
+    assert.equal(local("list-windows","-t","=unrelated","-F","#{window_id}").trim(),unrelated);
+    // Simulate an independent terminal closing the fresh neighbor after list.
+    const recreated=await harness(handler,{method:"POST",url:"/workspace-tabs/new",headers});
+    const neighbor=recreated.body.tabs.find(x=>x.id!==old).id;
+    const racing=createWorkspaceHandler({origin,run:async (...argv)=>{
+      if (argv[0]==="if-shell") local("kill-window","-t","osher-web:"+neighbor);
+      return local(...argv);
+    }});
+    assert.equal((await close(racing,old)).body.error,"close-conflict");
+    assert.equal((await harness(handler)).body.tabs[0].id,old);
+    console.log("Real isolated tmux: close/switch, protect against a disappearing neighbor, reject linked windows, and preserve unrelated sessions passed.");
   } finally {
     try {local("kill-server");} catch {}
     rmSync(tmp,{recursive:true,force:true});
