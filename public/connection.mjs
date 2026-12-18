@@ -155,7 +155,7 @@ const keyFaces = {
   Space:["","Space"],
 };
 // Backspace repeats only while a primary pointer is held on a visible key.
-export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTimeout}={}) {
+export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTimeout, enabled=()=>true}={}) {
   let pointer = null, timer = null, repeated = false;
   function stop() {
     pointer = null;
@@ -163,7 +163,7 @@ export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTi
   }
   function tick() {
     timer = null;
-    if (pointer === null || button.disabled || !button.getClientRects().length) { stop(); return; }
+    if (pointer === null || button.disabled || !enabled() || !button.getClientRects().length) { stop(); return; }
     repeated = true;
     fire();
     if (pointer !== null) timer = schedule(tick,72);
@@ -172,6 +172,7 @@ export function bindKeyRepeat(button, fire, {schedule=setTimeout, cancel=clearTi
     if (!event.isPrimary || event.button !== 0 || button.disabled) return;
     stop();
     repeated = false;
+    if (!enabled()) return;
     pointer = event.pointerId;
     timer = schedule(tick,380);
   });
@@ -221,8 +222,9 @@ export function mountKeyboard(root, send, shortcuts={}) {
       root.querySelector(target === "console" ? ".console-back" : ".mobile-" + layout + " .layer-key")?.focus({preventScroll:true});
     }
   };
-  const switchLanguage = focus => {
-    language = language === "en" ? "he" : "en";
+  const setLanguage = (value, focus = false) => {
+    if (value !== "en" && value !== "he") return;
+    language = value;
     root.dataset.language = language;
     try { localStorage.setItem(keyboardLanguageKey,language); } catch { /* The switch still works. */ }
     showLayer("letters",focus);
@@ -277,7 +279,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       else if (item.label === "←") button.setAttribute("aria-label","Left");
       else if (item.label === "→") button.setAttribute("aria-label","Right");
       function press() {
-        if (item.layer === "language") { switchLanguage(button.matches(":focus-visible")); return; }
+        if (item.layer === "language") { setLanguage(language === "en" ? "he" : "en",button.matches(":focus-visible")); return; }
         if (item.layer) { showLayer(item.layer, button.matches(":focus-visible")); return; }
         if (item.mod) mods[item.mod] = !mods[item.mod];
         else {
@@ -289,7 +291,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
         }
         paint();
       }
-      const repeat = item.label === "⌫" ? bindKeyRepeat(button,press) : null;
+      const repeat = item.label === "⌫" ? bindKeyRepeat(button,press,{enabled:()=>shortcuts.canRepeat?.() ?? true}) : null;
       if (repeat) repeaters.push(repeat);
       button.addEventListener("click", event => { if (!repeat?.skipClick(event)) press(); });
       tracked.push([item,button,legend]);
@@ -320,7 +322,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
   root.append(back,desktop,mobile);
   paint();
   document.addEventListener("visibilitychange",() => { if (document.hidden) repeaters.forEach(repeat => repeat.stop()); });
-  return {setReady(ready) {
+  return {setLanguage,setReady(ready) {
     if (!ready) repeaters.forEach(repeat => repeat.stop());
     for (const [,button] of tracked) button.disabled = !ready;
   }};

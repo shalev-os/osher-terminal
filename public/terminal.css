@@ -625,3 +625,62 @@ main {
   outline:2px solid var(--accent);
   outline-offset:-2px;
 }
+
+/* A compact trailing menu, with settings grouped instead of opening a picker. */
+.terminal-window .tools .tool-menu {
+  margin-inline-start:auto;
+}
+.terminal-window .tools #settings-button {
+  background:var(--glass-fill);
+  border-color:var(--glass-rim);
+  box-shadow:var(--glass-depth);
+}
+.terminal-window .tools #settings-button:is(:active,[aria-expanded="true"]) {
+  background:var(--selected);
+}
+#settings-dialog {
+  max-block-size:calc(100dvh - 1.25rem);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+#settings-dialog .settings-section {
+  border:1px solid var(--line);
+  border-radius:.6rem;
+  background:var(--surface);
+}
+#settings-dialog summary {
+  display:grid;
+  grid-template-columns:1.25rem minmax(0,1fr) .75rem;
+  align-items:center;
+  gap:.65rem;
+  padding:.65rem;
+  border-radius:inherit;
+  cursor:pointer;
+  list-style:none;
+}
+#settings-dialog summary::-webkit-details-marker {display:none}
+#settings-dialog summary svg {width:19px;height:19px;color:var(--accent)}
+#settings-dialog summary::after {
+  content:"";
+  width:.4rem;
+  height:.4rem;
+  border-inline-end:1.5px solid currentColor;
+  border-block-end:1.5px solid currentColor;
+  transform:rotate(-45deg);
+}
+#settings-dialog details[open] summary::after {transform:rotate(45deg)}
+#settings-dialog summary :is(strong,small) {display:block}
+#settings-dialog summary small {margin-top:.14rem}
+#settings-dialog summary:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+#settings-dialog .settings-fields {padding:0 .65rem .65rem}
+#settings-dialog .setting-row + .setting-row {margin-block-start:.25rem}
+#settings-dialog select {max-inline-size:100%}
+@media(max-width:480px){
+  #settings-dialog select {font-size:16px}
+  #settings-dialog .setting-row {grid-template-columns:minmax(0,1fr) minmax(0,52%)}
+  #settings-dialog .setting-row input[type="checkbox"] {justify-self:end}
+}
+@media (forced-colors:active) {
+  .terminal-window .tools #settings-button {border-color:ButtonText;background:ButtonFace;box-shadow:none}
+  #settings-dialog .settings-section {border-color:CanvasText}
+}

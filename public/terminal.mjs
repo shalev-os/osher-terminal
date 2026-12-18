@@ -328,7 +328,8 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"light"};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true};
+const lineHeights = [1.15,1.3,1.5];
 const themeChoices = ["light", "dark", "system"];
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 const resolvedTheme = (theme) => theme === "system" ? (systemTheme.matches ? "dark" : "light") : theme;
@@ -342,6 +343,8 @@ function loadAppearance() {
       keyboard:[90,100,110,120].includes(p.keyboard) ? p.keyboard : defaults.keyboard,
       blink:typeof p.blink==="boolean" ? p.blink : defaults.blink,
       theme:themeChoices.includes(p.theme) ? p.theme : defaults.theme,
+      lineHeight:lineHeights.includes(p.lineHeight) ? p.lineHeight : defaults.lineHeight,
+      repeatBackspace:typeof p.repeatBackspace === "boolean" ? p.repeatBackspace : defaults.repeatBackspace,
     };
   } catch { return {...defaults}; }
 }
@@ -356,7 +359,7 @@ const palettes = {
   }
 };
 let appearance = loadAppearance();
-const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: 1.30, scrollback: 1500, macOptionIsMeta: true, theme: palettes[resolvedTheme(appearance.theme)] });
+const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: 1500, macOptionIsMeta: true, theme: palettes[resolvedTheme(appearance.theme)] });
 const fit = new FitAddon(), search = new SearchAddon();
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
@@ -368,19 +371,20 @@ function sendFrame(socket, frame, hidden) {
 }
 const send = (type, data) => sendFrame(connection.socket, enc.encode(type + data), document.hidden);
 const resize = () => { fit.fit(); send("1", JSON.stringify({columns:terminal.cols, rows:terminal.rows})); };
-const settingsButton = document.createElement("button");
-settingsButton.type = "button";
-settingsButton.id = "settings-button";
-settingsButton.className = "icon-action";
-settingsButton.setAttribute("aria-label","Terminal settings");
-settingsButton.setAttribute("aria-haspopup","dialog");
-settingsButton.title = "Terminal settings";
-settingsButton.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19.58 8.86L19.99 10.16L21.83 10.18L21.83 13.82L19.99 13.84L19.58 15.14L18.95 16.35L20.24 17.66L17.66 20.24L16.35 18.95L15.14 19.58L13.84 19.99L13.82 21.83L10.18 21.83L10.16 19.99L8.86 19.58L7.65 18.95L6.34 20.24L3.76 17.66L5.05 16.35L4.42 15.14L4.01 13.84L2.17 13.82L2.17 10.18L4.01 10.16L4.42 8.86L5.05 7.65L3.76 6.34L6.34 3.76L7.65 5.05L8.86 4.42L10.16 4.01L10.18 2.17L13.82 2.17L13.84 4.01L15.14 4.42L16.35 5.05L17.66 3.76L20.24 6.34L18.95 7.65Z"/><circle cx="12" cy="12" r="3.2"/></svg>';
-id("find").before(settingsButton);
+const settingsButton = id("settings-button");
 const settingsDialog = document.createElement("dialog");
 settingsDialog.id = "settings-dialog";
 settingsDialog.setAttribute("aria-labelledby","settings-heading");
-settingsDialog.innerHTML = '<h2 id="settings-heading" tabindex="-1" autofocus>Terminal settings</h2><form method="dialog"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><small id="font-note" role="status">Changes apply immediately and stay on this device.</small><div class="settings-actions"><button type="button" id="settings-reset">Reset</button><button value="done">Done</button></div></form>';
+settingsDialog.innerHTML = `
+  <h2 id="settings-heading" tabindex="-1" autofocus>Terminal settings</h2>
+  <form method="dialog">
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9 5l6 14M5.5 14h7M16 16h5m-2.5-2.5v5"/></svg><span><strong>Appearance</strong><small>Theme, typeface, and text size</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing and cursor</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div></div></details>
+    <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
+    <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
+  </form>
+`;
 document.querySelector("main").append(settingsDialog);
 function syncSettings() {
   id("setting-theme").value = appearance.theme;
@@ -389,6 +393,9 @@ function syncSettings() {
   id("setting-size-label").value = terminal.options.fontSize + " px";
   id("setting-keys").value = String(appearance.keyboard);
   id("setting-blink").checked = appearance.blink;
+  id("setting-spacing").value = String(appearance.lineHeight);
+  id("setting-language").value = id("keys").dataset.language || "en";
+  id("setting-repeat").checked = appearance.repeatBackspace;
 }
 const fontLoads = new Map();
 let faceRevision = 0;
@@ -438,12 +445,30 @@ else systemTheme.addListener?.(() => { if (appearance.theme === "system") applyT
 function applyAppearance(save = true) {
   applyTheme();
   terminal.options.cursorBlink = appearance.blink;
+  terminal.options.lineHeight = appearance.lineHeight;
   document.querySelector("main").style.setProperty("--keyboard-size",String(appearance.keyboard / 100));
   if (save) {
     try { localStorage.setItem(appearanceKey,JSON.stringify(appearance)); } catch { /* Private browsing may disable storage. */ }
   }
 }
-settingsButton.addEventListener("click",() => { syncSettings(); settingsDialog.showModal(); id("settings-heading").focus({preventScroll:true}); });
+settingsButton.addEventListener("click",() => {
+  syncSettings();
+  for (const section of settingsDialog.querySelectorAll("details")) section.open = false;
+  settingsDialog.showModal();
+  settingsButton.setAttribute("aria-expanded","true");
+  settingsDialog.scrollTop = 0;
+  id("settings-heading").focus({preventScroll:true});
+});
+settingsDialog.addEventListener("close",() => settingsButton.setAttribute("aria-expanded","false"));
+id("setting-spacing").addEventListener("change",event => {
+  const value = Number(event.target.value);
+  if (!lineHeights.includes(value)) return;
+  appearance.lineHeight = value; applyAppearance(); resize();
+});
+id("setting-language").addEventListener("change",event => keyboard.setLanguage(event.target.value));
+id("setting-repeat").addEventListener("change",event => {
+  appearance.repeatBackspace = event.target.checked; applyAppearance();
+});
 id("setting-theme").addEventListener("change",event => {
   if (!themeChoices.includes(event.target.value)) return;
   appearance.theme = event.target.value; applyAppearance();
@@ -463,6 +488,7 @@ id("setting-blink").addEventListener("change",event => {
 id("setting-size").addEventListener("input",event => setFontSize(Number(event.target.value)));
 id("settings-reset").addEventListener("click",() => {
   appearance = {...defaults}; applyAppearance(false); void applyTerminalFace();
+  keyboard.setLanguage("en");
   setFontSize(14,false);
   try { localStorage.removeItem(appearanceKey); localStorage.removeItem(fontKey); } catch { /* Reset still applies. */ }
   syncSettings();
@@ -625,6 +651,7 @@ keyboardToggle.addEventListener("click", () => {
 const keyboard = mountKeyboard(keys, data => send("0", data), {
   copy: copyFromTerminal,
   paste: readClipboard,
+  canRepeat: () => appearance.repeatBackspace,
 });
 let clearOnFrame = true, reloadForAccess = false;
 const reconnectButton = id("reconnect");
