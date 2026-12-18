@@ -154,6 +154,7 @@ try{
       brand: [".bar .wordmark",".bar .brand-sub",".bar .wordmark span"].map(selector => getComputedStyle(document.querySelector(selector)).color),
       scheme: getComputedStyle(document.documentElement).colorScheme,
       chrome: document.querySelector('meta[name="theme-color"]').content,
+      buttonRadius: getComputedStyle(document.getElementById("settings-button")).borderTopLeftRadius,
       field: getComputedStyle(search).backgroundColor,
       placeholder: getComputedStyle(search,"::placeholder").color,
       focus: getComputedStyle(search).outlineStyle
@@ -164,6 +165,7 @@ try{
   assert.equal(light.body,light.canvas);
   assert.equal(light.masthead,light.canvas);
   assert.equal(light.chrome,"#ffffff");
+  assert.equal(light.buttonRadius,"8px");
   assert.deepEqual(light.brand,["rgb(21, 24, 32)","rgb(21, 24, 32)","rgb(36, 73, 232)"]);
   const choose = async theme => {
     await run(`(() => {const s=document.getElementById("setting-theme");s.value=${JSON.stringify(theme)};s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
@@ -173,7 +175,7 @@ try{
   const dark = await readShell();
   assert.deepEqual(dark,{
     canvas:"rgb(24, 26, 31)",body:"rgb(24, 26, 31)",masthead:"rgb(24, 26, 31)",brand:["rgb(237, 241, 250)","rgb(237, 241, 250)","rgb(165, 184, 255)"],scheme:"dark",chrome:"#181a1f",
-    field:"rgba(0, 0, 0, 0)",placeholder:"rgb(176, 185, 200)",focus:"solid"
+    buttonRadius:"8px",field:"rgba(0, 0, 0, 0)",placeholder:"rgb(176, 185, 200)",focus:"solid"
   });
   const luminance = rgb => rgb.map(value => {
     const v=value/255; return v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4;
