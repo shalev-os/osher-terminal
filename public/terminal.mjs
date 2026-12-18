@@ -348,7 +348,7 @@ function loadAppearance() {
 const palettes = {
   light: { background: "#f7f7f8", foreground: "#151820", cursor: "#2449e8", selectionBackground: "#d7e2ff", black: "#151820", red: "#9b293b", green: "#186548", yellow: "#80520c", blue: "#2449e8", magenta: "#764476", cyan: "#126379", white: "#4e5663", brightBlack: "#5d6471", brightRed: "#a72a3b", brightGreen: "#137752", brightYellow: "#82530b", brightBlue: "#1b48aa", brightMagenta: "#804c87", brightCyan: "#0e6b80", brightWhite: "#151820" },
   dark: {
-    background:"#15171b", foreground:"#eef0f5", cursor:"#9db8ff", selectionBackground:"#394973",
+    background:"#172032", foreground:"#edf1fa", cursor:"#a5b8ff", selectionBackground:"#394973",
     black:"#bbc3d1", red:"#ff8998", green:"#78dfb0", yellow:"#f2ca76", blue:"#96b2ff",
     magenta:"#e2a8df", cyan:"#7bd0e6", white:"#e4e8f1", brightBlack:"#aeb8c9", brightRed:"#ffa2ac",
     brightGreen:"#92ecc3", brightYellow:"#f9d795", brightBlue:"#adbeff", brightMagenta:"#efb5ec",
@@ -430,7 +430,7 @@ async function applyTerminalFace() {
 function applyTheme() {
   const theme = resolvedTheme(appearance.theme);
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#181a1f" : "#ffffff");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#111827" : "#ffffff");
   terminal.options.theme = palettes[theme];
 }
 if (systemTheme.addEventListener) systemTheme.addEventListener("change", () => { if (appearance.theme === "system") applyTheme(); });
