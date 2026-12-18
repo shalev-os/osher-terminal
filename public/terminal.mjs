@@ -346,11 +346,13 @@ const terminal = new Terminal({ cursorBlink: appearance.blink, fontSize: savedSi
 const fit = new FitAddon(), search = new SearchAddon();
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
-const send = (type, data) => {
-  const socket = connection.socket;
-  if (!socket || socket.bufferedAmount > 65536 || document.hidden) return;
-  socket.send(enc.encode(type + data));
-};
+function sendFrame(socket, frame, hidden) {
+  if (hidden || socket?.readyState !== 1) return "disconnected";
+  if (socket.bufferedAmount + frame.byteLength > 65536) return "busy";
+  try { socket.send(frame); } catch { return "disconnected"; }
+  return "sent";
+}
+const send = (type, data) => sendFrame(connection.socket, enc.encode(type + data), document.hidden);
 const resize = () => { fit.fit(); send("1", JSON.stringify({columns:terminal.cols, rows:terminal.rows})); };
 const settingsButton = document.createElement("button");
 settingsButton.type = "button";
@@ -549,12 +551,20 @@ function preparePaste(input, bracketed) {
   if (enc.encode(value).length > 16384) return {message:"This text is too long. Paste it in smaller parts."};
   return {value};
 }
+let pasteAttempt;
 function insertPaste(text) {
-  if (pasteButton.disabled) return "Reconnect before pasting.";
+  if (pasteButton.disabled) return "Reconnect, then tap Insert again. Your text is kept here.";
   const result = preparePaste(text, terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode);
   if (result.message) return result.message;
-  terminal.paste(result.value);
-  return null;
+  // xterm emits onData synchronously from paste(); keep its terminal-safe encoding.
+  const attempt = {outcome: null};
+  pasteAttempt = attempt;
+  try { terminal.paste(result.value); }
+  finally { pasteAttempt = undefined; }
+  if (attempt.outcome === "sent") return null;
+  if (attempt.outcome === "busy") return "Connection is busy. Wait a moment, then tap Insert again.";
+  if (attempt.outcome === "disconnected") return "Reconnect, then tap Insert again. Your text is kept here.";
+  return "Paste did not reach the terminal. Tap Insert to try again.";
 }
 function reviewPaste(text = "", message = "Paste text here, then choose Insert.") {
   if (!pasteDialog.open) pasteDialog.showModal();
@@ -626,7 +636,10 @@ const connection = resilientConnection({
     return socket;
   },
 });
-terminal.onData(data => send("0", data));
+terminal.onData(data => {
+  const outcome = send("0", data);
+  if (pasteAttempt) pasteAttempt.outcome = outcome;
+});
 new ResizeObserver(resize).observe(id("screen"));
 function setFontSize(size,save = true) {
   if (!Number.isFinite(size)) return;
