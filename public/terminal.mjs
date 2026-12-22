@@ -328,7 +328,7 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"system", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500};
 const cursorStyles = ["block","bar","underline"];
 const scrollbackSizes = [500,1500,3000,5000];
 const lineHeights = [1.15,1.3,1.5];
