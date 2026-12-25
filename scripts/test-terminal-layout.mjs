@@ -139,7 +139,7 @@ try{
     await call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   }
   async function tap(selector){
-    const point=await run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    const point=await run(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});el.scrollIntoView({block:"nearest",inline:"nearest"});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     return tapAt(point);
   }
   const waitForDrawer = () => eventually(()=>run(`(() => {
@@ -212,6 +212,7 @@ try{
   })()`);
   assert.equal(await run("document.getElementById('keys').dataset.language"),"he");
   assert.equal(await run("JSON.parse(localStorage.getItem('osher-terminal-appearance-v1')).repeatBackspace"),false);
+  assert.equal(await run(`(()=>{const r=document.querySelector('#settings-dialog button[value=done]').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.height>=44;})()`),true,"Done remains reachable when expanded settings overflow");
   await tap("#settings-dialog button[value=done]");
   await drawerClosed();
   await call("Page.reload");

@@ -796,3 +796,16 @@ main {
   main {min-height:0;height:100dvh;grid-template-rows:auto minmax(6rem,1fr) auto}
   #keys:not([hidden]) {max-height:42dvh;overflow:auto;overscroll-behavior:contain}
 }
+
+/* Keep Done/Reset in reach even when the expanded keyboard preferences
+   make the settings drawer taller than the phone viewport. */
+#settings-dialog {scroll-padding-block-end:4rem}
+#settings-dialog .settings-actions {
+  position:sticky;inset-block-end:0;z-index:2;
+  padding:.5rem 0 max(.25rem,env(safe-area-inset-bottom,0px));
+  border-block-start:1px solid var(--line);background:var(--panel);
+}
+#settings-dialog .settings-actions button {min-height:44px}
+@media(forced-colors:active) {
+  #settings-dialog .settings-actions {background:Canvas;border-color:CanvasText}
+}
