@@ -725,3 +725,16 @@ main {
   .bar #settings-button,#settings-dialog #settings-close {color:ButtonText;border-color:ButtonText;background:ButtonFace;box-shadow:none}
   #settings-dialog .settings-section {border-color:CanvasText}
 }
+
+/* A local, transient acknowledgement for keystrokes which were not sent. */
+.input-notice:not([hidden]) {
+  position:fixed; z-index:20; pointer-events:none;
+  inset-inline-start:50%; transform:translateX(-50%);
+  inset-block-end:calc(env(safe-area-inset-bottom, 0px) + .75rem);
+  max-width:calc(100% - 1.5rem); width:max-content;
+  padding:.5rem .75rem; border-radius:.5rem;
+  background:#fff6f4; color:#77251b; border:1px solid #a65748;
+  box-shadow:0 3px 12px #0003; font-size:.8rem;
+}
+:root[data-theme="dark"] .input-notice:not([hidden]) {background:#27202a;color:#ffd8d2;border-color:#ae7980}
+#query[aria-invalid="true"] { outline:1px solid #c76b65; outline-offset:1px }

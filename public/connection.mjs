@@ -47,7 +47,11 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
           if (own !== generation) return;
           status("Opening terminal…", false);
           watchdog(8000);
-          restored(socket);
+          try { restored(socket); }
+          catch {
+            // The socket can close between open and the initial geometry frame.
+            discard(); stopped(); interrupted(true);
+          }
         },
         received() {
           if (own !== generation || socket?.readyState !== 1) return false;
@@ -59,6 +63,8 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
         },
         closed(code) {
           if (own !== generation) return;
+          // Ignore any later callbacks from this transport, including duplicate close.
+          ++generation;
           clear(deadline); socket = undefined; connecting = ready = false; stopped();
           if ([1000, 1008, 4001, 4003, 4401, 4403].includes(code)) {
             policyStop = true;
@@ -73,7 +79,7 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
     }
   }
   return {
-    start: open,
+    start() { if (!online()) status("Offline", false); else open(); },
     background() { if (suspendedAt === null) suspendedAt = now(); cancel(); },
     foreground() {
       const gap = suspendedAt === null ? 0 : now() - suspendedAt;
@@ -202,6 +208,11 @@ export function mountKeyboard(root, send, shortcuts={}) {
   try { if (localStorage.getItem(keyboardLanguageKey) === "he") language = "he"; } catch { /* Default to English. */ }
   root.dataset.language = language;
   const repeaters = [];
+  function clearTransient() {
+    mods.shift=mods.ctrl=mods.alt=mods.fn=mods.cmd=false;
+    repeaters.forEach(repeat => repeat.stop());
+    paint();
+  }
   function paint() {
     for (const [item,button,legend] of tracked) {
       if (item.layer === "language") button.setAttribute("aria-label",language === "he" ? "Switch to English" : "Switch to Hebrew");
@@ -324,9 +335,9 @@ export function mountKeyboard(root, send, shortcuts={}) {
   mobile.prepend(navigation);
   root.append(back,desktop,mobile);
   paint();
-  document.addEventListener("visibilitychange",() => { if (document.hidden) repeaters.forEach(repeat => repeat.stop()); });
-  return {setLanguage,setReady(ready) {
-    if (!ready) repeaters.forEach(repeat => repeat.stop());
+  document.addEventListener("visibilitychange",() => { if (document.hidden) clearTransient(); });
+  return {setLanguage,clearTransient,setReady(ready) {
+    if (!ready) clearTransient();
     for (const [,button] of tracked) button.disabled = !ready;
   }};
 }
