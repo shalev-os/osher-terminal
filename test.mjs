@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {resilientConnection,setupWorkspaceTabs} from './public/connection.mjs';
+import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel} from './public/connection.mjs';
 let clock=0, visible=true, online=true, serial=0, restores=0;
 const queue=new Map(), wires=[], statuses=[];
 const c=resilientConnection({
@@ -167,7 +167,7 @@ console.log("Phone keyboard symbols and arrows passed.");
     setAttribute(name,value){this.attrs[name]=value;},
     addEventListener(name,listener){this.listeners[name]=listener;},
     replaceChildren(...children){this.children=children;},
-    focus(){this.focused=true;}
+    focus(){this.focused=true;},scrollIntoView(){this.revealed=(this.revealed||0)+1;}
   });
   const strip=create(), live=create(), list=create(), add=create(), status=create();
   const listeners=[];
@@ -183,7 +183,7 @@ console.log("Phone keyboard symbols and arrows passed.");
   let timer;
   class Observer { constructor(cb){listeners.push(cb);} observe(){} }
   let approved = false, closePrompt;
-  setupWorkspaceTabs(target,{
+  const tabController=setupWorkspaceTabs(target,{
     confirmClose: text => { closePrompt=text; return approved; },
     Observer,repeat:cb=>{timer=cb;},
     request:(url,opts)=>new Promise(resolve=>requests.push({url,opts,resolve}))
@@ -195,6 +195,7 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(strip.hidden,false);
   assert.deepEqual(list.children.map(b=>b.children[0].textContent),["Tab 1","Tab 2"]);
   assert.equal(list.children[0].children[0].attrs["aria-pressed"],"true");
+  assert.equal(list.children[0].children[0].revealed,1);
   for (const pill of list.children) {
     assert.equal(pill.tagName,"span");
     assert.equal(pill.className,"workspace-tab");
@@ -203,11 +204,20 @@ console.log("Phone keyboard symbols and arrows passed.");
     assert.equal(pill.listeners.click,undefined,"pill must not intercept close clicks");
   }
   assert.equal(add.attrs["aria-disabled"],"false");
+  const oldLabelTarget=tabController.labelSnapshot();
+  assert.equal(oldLabelTarget.id,"@1");
+  assert.equal(tabController.setActiveLabel(oldLabelTarget,"Build"),true);
+  assert.equal(list.children[0].children[0].textContent,"Build");
+  assert.equal(list.children[0].children[0].attrs["aria-label"],"Tab 1: Build");
+  assert.equal(requests.length,1,"local label never produces network mutation");
+  assert.equal(tabController.setActiveLabel({...oldLabelTarget,id:"@2"},"Nope"),false);
+  assert.equal(tabController.setActiveLabel(oldLabelTarget,""),true);
   timer(); assert.equal(requests.length,2);
   add.listeners.click(); add.listeners.click();
   assert.equal(requests.length,2,"don't race a GET or double-fire a queued action");
   assert.equal(add.attrs["aria-disabled"],"true");
   requests[1].resolve(ok()); await tick();
+  assert.equal(list.children[0].children[0].revealed,1,"unchanged active tab does not scroll each poll");
   assert.equal(requests[2].url,"/workspace-tabs/new");
   assert.equal(requests[2].opts.method,"POST");
   assert.equal(requests[2].opts.referrerPolicy,"origin");
@@ -217,37 +227,85 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(requests[2].opts.headers["X-Osher-Workspace"],"1");
   requests[2].resolve({ok:false,status:503}); await tick();
   assert.equal(status.hidden,false);
-  assert.match(status.textContent,/Could not open tab/);
+  assert.match(status.textContent,/result uncertain/);
+  assert.equal(add.attrs["aria-disabled"],"true");
+  assert.equal(requests[3].opts.method,"GET","refresh instead of replaying ambiguous mutation");
+  requests[3].resolve(ok());await tick();
   assert.equal(add.attrs["aria-disabled"],"false");
+  list.children[0].children[0].listeners.click();
+  assert.equal(requests.length,4,"selecting the current tab is a no-op");
+  list.children[0].children[0].listeners.keydown({key:"ArrowRight",preventDefault(){}});
+  assert.equal(list.children[1].children[0].focused,true);
+  assert.equal(requests.length,4,"keyboard navigation changes focus, not workspace");
+  list.children[1].children[0].listeners.keydown({key:"Home",preventDefault(){}});
+  assert.equal(list.children[0].children[0].focused,true);
+  list.children[0].children[0].listeners.keydown({key:"End",preventDefault(){}});
+  assert.equal(list.children[1].children[0].focused,true);
   list.children[1].children[0].listeners.click();
-  assert.equal(requests[3].url,"/workspace-tabs/select");
-  assert.equal(requests[3].opts.headers["X-Osher-Window"],"@2");
-  requests[3].resolve(ok({limited:true,next:[{...tabs[0],active:false},{...tabs[1],active:true}]})); await tick();
+  assert.equal(requests[4].url,"/workspace-tabs/select");
+  assert.equal(requests[4].opts.headers["X-Osher-Window"],"@2");
+  requests[4].resolve(ok({limited:true,next:[{...tabs[0],active:false},{...tabs[1],active:true}]})); await tick();
   assert.equal(list.children[1].children[0].attrs["aria-pressed"],"true");
+  assert.equal(list.children[1].children[0].attrs["aria-current"],"true");
   assert.equal(add.attrs["aria-disabled"],"true");
   assert.equal(status.hidden,true);
   add.listeners.click();
   assert.equal(status.textContent,"Tab limit reached.");
-  assert.equal(requests.length,4);
+  assert.equal(requests.length,5);
   // Close the inactive tab directly; the close control must never select it.
   const close = list.children[0].children[1];
   assert.equal(close.hidden,false);
   assert.equal(close.attrs["aria-label"],"Close Tab 1");
   close.listeners.click();
   assert.match(closePrompt,/Any jobs running in this tab will be terminated/);
-  assert.equal(requests.length,4,"cancelled confirmation sends no request");
+  assert.equal(requests.length,5,"cancelled confirmation sends no request");
   approved=true;
   target.activeElement=close;
   close.listeners.click();
-  assert.equal(requests[4].url,"/workspace-tabs/close");
-  assert.equal(requests[4].opts.referrerPolicy,"origin");
-  assert.equal(requests[4].opts.headers["X-Osher-Window"],"@1");
-  assert.equal(requests[4].opts.body,undefined);
-  requests[4].resolve(ok({next:[{...tabs[1],active:true}]})); await tick();
+  assert.equal(requests[5].url,"/workspace-tabs/close");
+  assert.equal(requests[5].opts.referrerPolicy,"origin");
+  assert.equal(requests[5].opts.headers["X-Osher-Window"],"@1");
+  assert.equal(requests[5].opts.body,undefined);
+  requests[5].resolve(ok({next:[{...tabs[1],active:true}]})); await tick();
   assert.equal(list.children[0].children[0].focused,true);
   assert.equal(list.children[0].children[1].hidden,true);
   list.children[0].children[1].listeners.click();
-  assert.equal(requests.length,5,"last tab cannot be closed by the UI");
+  assert.equal(requests.length,6,"last tab cannot be closed by the UI");
+  // Queued intent may not cross a disconnect. Stale poll data is discarded.
+  timer();assert.equal(requests.length,7);
+  add.listeners.click();
+  live.dataset.ready="false";listeners[0]();
+  live.dataset.ready="true";listeners[0]();
+  requests[6].resolve(ok());await tick();
+  assert.equal(requests.length,8);
+  assert.equal(requests[7].opts.method,"GET");
+  assert.equal(add.attrs["aria-disabled"],"true");
+  requests[7].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.equal(list.children.length,1,"late pre-disconnect list not installed");
+  assert.equal(tabController.setActiveLabel(oldLabelTarget,"Stale"),false,"IDs can be reused after reconnect; old epoch never applies");
+  assert.equal(add.attrs["aria-disabled"],"false");
+  // Revalidate against a concurrent read before queued new-window mutation.
+  timer();add.listeners.click();requests[8].resolve(ok({limited:true,next:[tabs[0]]}));await tick();
+  assert.equal(requests.length,9,"no queued new-tab action after fresh limit reached");
+  timer();requests[9].resolve({ok:false,status:503});await tick();
+  assert.equal(strip.dataset.fresh,"false");
+  assert.equal(add.attrs["aria-disabled"],"true");
+  assert.equal(list.children[0].children[0].attrs["aria-disabled"],"true");
+  timer();requests[10].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.equal(strip.dataset.fresh,"true");
+  assert.equal(add.attrs["aria-disabled"],"false");
+  const currentTarget=tabController.labelSnapshot();
+  assert.equal(tabController.setActiveLabel(currentTarget,"Local"),true);
+  add.listeners.click();
+  assert.equal(requests[11].opts.method,"POST");
+  live.dataset.ready="false";listeners[0]();live.dataset.ready="true";listeners[0]();
+  requests[11].resolve(ok({next:[tabs[0],tabs[1]]}));await tick();
+  assert.equal(requests[12].opts.method,"GET","stale POST cannot replace new connection state or be replayed");
+  assert.equal(list.children.length,1);
+  requests[12].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.equal(tabController.labelSnapshot().label,"");
+  assert.equal(tabController.setActiveLabel(currentTarget,"Stale"),false);
+  console.log("Workspace validation, local labels, stale refresh, ambiguous mutations and disconnect races passed.");
 }
 
 {
@@ -313,4 +371,201 @@ console.log("Phone keyboard symbols and arrows passed.");
     c.click();assert.equal(bytes.pop(),"c");
     console.log("Transient keyboard modifiers clear on background, disconnect and hide.");
   } finally { if(old===undefined)delete globalThis.document;else globalThis.document=old; }
+}
+
+
+{
+  const a={id:"@8",index:8,active:true},b={id:"@2",index:2,active:false};
+  assert.deepEqual(validateWorkspaceSnapshot({tabs:[a,b],atLimit:false}).tabs,[b,a]);
+  for(const bad of [null,{}, {tabs:[],atLimit:false}, {tabs:[a,a],atLimit:false},
+    {tabs:[a,{...b,index:8}],atLimit:false}, {tabs:[a,{...b,active:true}],atLimit:false},
+    {tabs:[b],atLimit:false}, {tabs:[{...a,active:1}],atLimit:false},
+    {tabs:[{...a,id:"bad"}],atLimit:false},{tabs:[a],atLimit:"false"},
+    {tabs:Array.from({length:65},(_,i)=>({id:"@"+i,index:i,active:i===0})),atLimit:true},
+    {tabs:[{...a,index:-1}],atLimit:false},
+  ])assert.throws(()=>validateWorkspaceSnapshot(bad));
+  console.log("Atomic workspace schema and ordering passed.");
+}
+
+
+{
+  const old=globalThis.document;const letters=[];
+  globalThis.document={createElement:()=>new Element(),createElementNS:()=>new Element(),addEventListener(){}};
+  try{
+    const root=new Element();let application=false;
+    const keyboard=mountKeyboard(root,data=>letters.push(data),{applicationCursor:()=>application});
+    const nav=root.children[2].children[0];
+    keyboard.setReady(true);
+    nav.children[1].children.forEach(button=>button.click());
+    assert.deepEqual(letters.splice(0),["\x1b","\t","\x03","\x0c","\x1b[3~"]);
+    application=true;nav.children[0].children[1].click();assert.equal(letters.pop(),"\x1bOA");
+    keyboard.setReady(false);nav.children[0].children[1].click();assert.deepEqual(letters,[]);
+    keyboard.setQuickKeys(["delete","interrupt","tab"],["escape","clear-screen"]);
+    assert.deepEqual(nav.children[1].children.map(x=>x.dataset.quickKey),["delete","interrupt","tab"]);
+    keyboard.setReady(true);nav.children[1].children[0].click();assert.equal(letters.pop(),"\x1b[3~");
+    keyboard.setQuickKeys([],quickKeyIds);assert.equal(nav.children[1].hidden,true);assert.equal(nav.children[1].children.length,0);
+    keyboard.setQuickKeys([],[]);assert.equal(nav.children[1].hidden,false);assert.equal(nav.children[1].children.length,5);
+    assert.equal(terminalKeyBytes({bytes:"\x1b[A"}, {shift:false,alt:false,ctrl:true},true),"\x1b[1;5A");
+    console.log("Mobile quick keys, application-cursor mode and offline key gating passed.");
+  }finally{if(old===undefined)delete globalThis.document;else globalThis.document=old;}
+}
+
+{
+  let now=1000;
+  const tracker=createConnectionDiagnostics(()=>now);
+  tracker.record("Connecting…",false);tracker.record("Connecting…",false);
+  now=2000;tracker.record("Connected",true);
+  now=7500;assert.equal(tracker.snapshot().connectedSeconds,5);
+  tracker.record("Reconnecting…",false);
+  now=8000;tracker.record("Connecting…",false);
+  const snapshot=tracker.snapshot();
+  assert.equal(snapshot.attempts,2);assert.equal(snapshot.interruptions,1);assert.equal(snapshot.connectedSeconds,null);
+  const output=safeDiagnosticsText(snapshot,{online:true,rows:24,columns:80,theme:"dark",tabsFresh:false});
+  assert.match(output,/Geometry: 80 × 24/);assert.match(output,/Workspace list: Not verified/);
+  assert(!/token|secret|http|username|command output/i.test(output));
+  console.log("Local diagnostic transition counters and redacted field allowlist passed.");
+}
+
+
+{
+  let seq=0,visible=true,online=true,clock=0;
+  const wires=[],status=[],timers=new Map();
+  const connection=resilientConnection({
+    connect(cb){const socket={readyState:0,close(){this.readyState=3;cb.closed(1000);},
+      opened(){this.readyState=1;cb.opened();},received(){return cb.received();}};
+      wires.push(socket);return socket;},
+    visible:()=>visible,online:()=>online,now:()=>clock,
+    set(cb,ms){timers.set(++seq,{cb,ms});return seq;},clear:id=>timers.delete(id),
+    status(...args){status.push(args);},restored(){},stopped(){},
+  });
+  connection.start();assert.equal(wires.length,1);
+  visible=false;connection.background();
+  assert.equal(status.at(-1)[0],"Paused while hidden");
+  assert.equal(timers.size,0);assert.equal(wires[0].readyState,3);
+  assert.equal(wires[0].received(),false);
+  clock=200;visible=true;connection.foreground();
+  assert.equal(wires.length,2);wires[1].opened();wires[1].received();
+  visible=false;connection.background();assert.equal(wires[1].readyState,1);
+  clock=300;visible=true;connection.foreground();assert.equal(wires.length,2);
+  online=false;connection.manual();assert.equal(status.at(-1)[0],"Offline");
+  assert.equal(wires.length,2);assert.equal(timers.size,0);
+  connection.stop();
+  console.log("Background handshake cancellation preserves established shell; offline manual reconnect reports Offline.");
+}
+
+
+{
+  const writes=[],callbacks=[],transitions=[];
+  const renderer=createOrderedRenderer({maxBytes:8,maxFrames:2,
+    write:(frame,done)=>{writes.push([...frame]);callbacks.push(done);},reset:()=>transitions.push("reset"),overflow:()=>transitions.push("overflow")});
+  renderer.start();
+  assert(renderer.enqueue(Uint8Array.of(1,2)));
+  assert(renderer.enqueue(Uint8Array.of(3)));
+  assert.deepEqual(writes,[[1,2]]);
+  callbacks.shift()();await Promise.resolve();
+  assert.deepEqual(writes,[[1,2],[3]]);
+  // A new session must reset only after an in-flight old write, and queued old
+  // frames must not reach the new session.
+  renderer.enqueue(Uint8Array.of(4));
+  renderer.stop();renderer.start();
+  renderer.enqueue(Uint8Array.of(5));
+  assert.deepEqual(writes,[[1,2],[3]]);
+  callbacks.shift()();await Promise.resolve();
+  assert.deepEqual(writes,[[1,2],[3],[5]]);
+  assert.deepEqual(transitions,["reset","reset"]);
+  assert(renderer.enqueue(Uint8Array.of(6,7,8,9,10,11,12)));
+  assert.equal(renderer.stats.pendingBytes,8);
+  assert.equal(renderer.enqueue(Uint8Array.of(13)),false);
+  assert.equal(renderer.stats.failed,true);
+  assert.equal(renderer.stats.queuedFrames,0);
+  assert.equal(renderer.enqueue(Uint8Array.of(14)),false);
+  callbacks.shift()();await Promise.resolve();
+  assert.deepEqual(writes,[[1,2],[3],[5]]);
+  assert.deepEqual(transitions,["reset","reset","overflow"]);
+  renderer.start();renderer.enqueue(Uint8Array.of(15));
+  assert.deepEqual(writes,[[1,2],[3],[5],[15]]);
+  callbacks.shift()();await Promise.resolve();
+  assert.equal(renderer.stats.pendingBytes,0);
+  console.log("Ordered renderer, reset after old write, overflow fail-closed and manual recovery passed.");
+}
+
+{
+  // Synthetic flood: bound frame overhead independently of byte count.
+  let done,overflowCount=0,frames=0;
+  const renderer=createOrderedRenderer({maxBytes:4*1024*1024,maxFrames:256,
+    write(_frame,callback){frames++;done=callback;},reset(){},overflow(){overflowCount++;}});
+  renderer.start();
+  for(let n=0;n<10000;n++)renderer.enqueue(Uint8Array.of(n%256));
+  assert.equal(frames,1);assert.equal(overflowCount,1);
+  assert(renderer.stats.pendingBytes<=4*1024*1024);
+  assert.equal(renderer.stats.queuedFrames,0);
+  done();await Promise.resolve();assert.equal(renderer.stats.pendingBytes,0);
+  console.log("Synthetic 10,000-frame flood: one in-flight write, capped queue, one overload stop.");
+}
+
+{
+  const retry=[],wires=[],tasks=new Map();let seq=0,visible=true;
+  const c=resilientConnection({
+    connect(cb){const wire={readyState:0,close(){this.readyState=3;cb.closed(1000);},drop(code){this.readyState=3;cb.closed(code);}};wires.push(wire);return wire;},
+    visible:()=>visible,online:()=>true,
+    status(){},restored(){},stopped(){},onRetry:delay=>retry.push(delay),
+    set(fn,ms){tasks.set(++seq,{fn,ms});return seq;},clear:id=>tasks.delete(id)
+  });
+  c.start();wires[0].drop(1006);
+  assert.equal(retry.at(-1),350);
+  c.foreground();c.foreground();assert.equal(wires.length,1,"duplicate foreground may not skip backoff");
+  visible=false;c.background();assert.equal(retry.at(-1),null);assert.equal(tasks.size,0);
+  visible=true;c.foreground();assert.equal(wires.length,2);
+  wires[1].drop(1008);assert.equal(retry.at(-1),null);
+  assert.equal(tasks.size,0,"Access stop never starts countdown");
+  c.stop();
+  console.log("Retry countdown follows controller schedule, clears background, and never bypasses Access stop.");
+}
+
+
+{
+  assert.deepEqual(normalizeQuickKeys(["interrupt","rm -rf /","interrupt","escape"],["tab","unknown","tab"]),{
+    order:["interrupt","escape","tab","clear-screen","delete"],hidden:["tab"]});
+  assert.deepEqual(normalizeQuickKeys(null,"interrupt"),{order:[...quickKeyIds],hidden:[]});
+  assert.equal(normalizeWorkspaceLabel("  עבודה  "),"עבודה");
+  assert.equal(normalizeWorkspaceLabel("x".repeat(25)),null);
+  assert.equal(normalizeWorkspaceLabel("a\u202eb"),null);
+  assert.equal(normalizeWorkspaceLabel("a\n b"),null);
+  assert.equal(normalizeWorkspaceLabel("<plain text>"),"<plain text>");
+  console.log("Quick-key settings allowlist, visibility/order and plain local label validation passed.");
+}
+
+
+{
+  const oldDoc=globalThis.document,oldWindow=globalThis.window;
+  const listeners={};
+  globalThis.document={createElement:()=>new Element(),createElementNS:()=>new Element(),addEventListener(){}};
+  globalThis.window={addEventListener(name,fn){listeners[name]=fn;}};
+  try{
+    const root=new Element(),keyboard=mountKeyboard(root,()=>{});keyboard.setReady(true);
+    const ctrl=root.children[1].children[5].children[1];
+    ctrl.click();assert.equal(ctrl.attributes["aria-pressed"],"true");
+    listeners.blur();assert.equal(ctrl.attributes["aria-pressed"],"false");
+  }finally{
+    if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;
+    if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;
+  }
+  console.log("Window blur clears transient keyboard modifiers.");
+}
+{
+  let socket;
+  const c=resilientConnection({connect(cb){socket={readyState:0,close(){throw Error("simulated close race");}};return socket;},
+    visible:()=>true,online:()=>true,status(){},restored(){},stopped(){}});
+  c.start();assert.doesNotThrow(()=>c.stop());assert.equal(c.socket,undefined);
+  console.log("Client socket close exception does not break stop.");
+}
+
+{
+  let clock=1000,visible=true;const wires=[];
+  const c=resilientConnection({connect(cb){const wire={readyState:0,open(){this.readyState=1;cb.opened();},
+    data(){return cb.received();},close(){this.readyState=3;cb.closed(1000);}};wires.push(wire);return wire;},
+    visible:()=>visible,online:()=>true,now:()=>clock,status(){},restored(){},stopped(){}});
+  c.start();wires[0].open();wires[0].data();visible=false;c.background();
+  clock=10;visible=true;c.foreground();assert.equal(wires.length,1);assert.equal(c.socket,wires[0]);
+  c.stop();console.log("Backward wall-clock change during suspend preserves established session.");
 }

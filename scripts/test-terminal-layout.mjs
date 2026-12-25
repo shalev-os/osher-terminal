@@ -314,6 +314,94 @@ try{
   await choose("light");
   await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
   assert.equal((await readShell()).chrome,"#ffffff");
+  // Exercise the new operator tools through the same real UI and mock socket.
+  await tap("#settings-button");
+  await waitForDrawer();
+  const details = await run(`(()=>{
+    const d=document.querySelector('#settings-dialog details:nth-of-type(4)');
+    d.open=true;
+    const c=document.getElementById('setting-contrast');c.value='7';c.dispatchEvent(new Event('change',{bubbles:true}));
+    document.getElementById('setting-reader').click();
+    const saved=JSON.parse(localStorage.getItem('osher-terminal-appearance-v1'));
+    return {contrast:saved.contrast,reader:saved.screenReader,diagnostics:document.getElementById('diagnostics-value').value};
+  })()`);
+  assert.equal(details.contrast,7);assert.equal(details.reader,true);
+  assert.match(details.diagnostics,/Osher Terminal \| local diagnostics/);
+  assert.match(details.diagnostics,/Geometry: \d+ × \d+/);
+  assert(!/token|username|http|Mock session/.test(details.diagnostics));
+  const label = await run(`(()=>{
+    const field=document.getElementById("workspace-label");
+    field.value='Local demo';document.getElementById("workspace-label-apply").click();
+    const changed=document.querySelector('[data-workspace-id][aria-current="true"]').textContent;
+    document.getElementById("workspace-label-reset").click();
+    return {changed,restored:document.querySelector('[data-workspace-id][aria-current="true"]').textContent};
+  })()`);
+  assert.equal(label.changed,"Local demo");assert.match(label.restored,/Tab/);
+  const quick = await run(`(()=>{
+    document.querySelector('#settings-dialog details:nth-of-type(3)').open=true;
+    const box=document.querySelector('input[data-quick-preference="escape"]');box.click();
+    const hidden=document.querySelector('#keys .mobile-quick-row [data-quick-key="escape"]')===null;
+    document.querySelector('button[data-quick-preference="tab"][data-quick-action="1"]').click();
+    const order=[...document.querySelectorAll('#keys .mobile-quick-row button')].map(b=>b.dataset.quickKey);
+    document.querySelector('button[data-quick-preference="tab"][data-quick-action="-1"]').click();
+    document.querySelector('input[data-quick-preference="escape"]').click();
+    return {hidden,order};
+  })()`);
+  assert.equal(quick.hidden,true);assert.deepEqual(quick.order,["interrupt","tab","clear-screen","delete"]);
+  assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"],"local labels must never mutate server tabs");
+  await run(`(()=>{ document.getElementById('setting-reader').click();
+    const c=document.getElementById('setting-contrast');c.value='1';c.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await tap("#settings-close");await drawerClosed();
+  await tap("#keyboard-toggle");
+  assert.equal(await run("document.querySelectorAll('#keys .mobile-navigation .key-row:nth-child(2) button').length"),5);
+  assert.equal(await run("document.documentElement.scrollWidth<=innerWidth"),true);
+  await call("Emulation.setDeviceMetricsOverride",{width:844,height:390,screenWidth:844,screenHeight:390,deviceScaleFactor:2,mobile:true});
+  await eventually(()=>run("matchMedia('(orientation:landscape)').matches && innerWidth===844"),"compact landscape");
+  const compact=await run(`(()=>{
+    const keys=document.getElementById("keys"),screen=document.getElementById("screen");
+    return {keys:keys.getBoundingClientRect().height,screen:screen.getBoundingClientRect().height,width:document.documentElement.scrollWidth};
+  })()`);
+  assert(compact.keys<=165&&compact.screen>=72&&compact.width<=844,JSON.stringify(compact));
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
+  await tap("#keyboard-toggle");
+  await tap("#copy-button");
+  await eventually(()=>run("document.getElementById('copy-dialog').open"),"local copy review");
+  const redaction=await run(`(()=>{
+    const value=document.getElementById("copy-value");value.value="hello API_KEY=SYNTHETIC";
+    value.dispatchEvent(new Event("input",{bubbles:true}));value.setSelectionRange(0,0);
+    document.getElementById("copy-redact").click();const masked=value.value;
+    document.getElementById("copy-redact-undo").click();return {masked,restored:value.value};
+  })()`);
+  assert.deepEqual(redaction,{masked:"hello API_KEY=[REDACTED]",restored:"hello API_KEY=SYNTHETIC"});
+  await tap("#copy-close");
+  const paste = await run(`(()=>{
+    const screen=document.getElementById('screen');
+    const ev=new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(ev,'clipboardData',{value:{getData:()=> 'שלום'}});
+    screen.dispatchEvent(ev);
+    return {prevented:ev.defaultPrevented,open:document.getElementById('paste-dialog').open,
+      value:document.getElementById('paste-value').value,count:document.getElementById('paste-count').textContent};
+  })()`);
+  assert.deepEqual({...paste,count:undefined},{prevented:true,open:true,value:"שלום",count:undefined});
+  assert.match(paste.count,/8 UTF-8 bytes/);
+  await tap("#paste-clear");
+  assert.equal(await run("document.getElementById('paste-insert').disabled"),true);
+  await tap("#paste-cancel");
+  const actualSearch=await run(`(()=>{
+    const q=document.getElementById('query');q.value='Mock session';
+    q.dispatchEvent(new Event('input',{bubbles:true}));
+    document.getElementById('find').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+    return {panel:!document.getElementById('search-panel').hidden,
+      status:document.getElementById('search-match').textContent,valid:q.getAttribute('aria-invalid')};
+  })()`);
+  assert.equal(actualSearch.panel,true);assert.equal(actualSearch.valid,"false");
+  assert.match(actualSearch.status,/Match found|1 \/ 1/);
+  await run("document.getElementById('search-prev').focus()");
+  await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await call("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  assert.equal(await run("document.getElementById('search-panel').hidden"),true);
+  assert.equal(await run("document.activeElement.id"),"query");
+  console.log("Operator tools UI: diagnostic allowlist, accessibility preferences, quick keys, native paste and advanced search passed.");
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
     "close/add",layout.close.width+"×"+layout.close.height,layout.add.width+"×"+layout.add.height,

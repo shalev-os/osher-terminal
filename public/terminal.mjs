@@ -1,4 +1,4 @@
-import { resilientConnection, mountKeyboard, backspaceRepeatIntervals } from "./connection.mjs";
+import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel } from "./connection.mjs";
 import { Terminal } from "/vendor/xterm.mjs";
 import { FitAddon } from "/vendor/addon-fit.mjs";
 import { SearchAddon } from "/vendor/addon-search.mjs";
@@ -328,7 +328,7 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"system", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"system", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500,screenReader:false,contrast:1,quickOrder:[...quickKeyIds],quickHidden:[]};
 const cursorStyles = ["block","bar","underline"];
 const scrollbackSizes = [500,1500,3000,5000];
 const lineHeights = [1.15,1.3,1.5];
@@ -350,6 +350,10 @@ function loadAppearance() {
       repeatSpeed:Object.hasOwn(backspaceRepeatIntervals,p.repeatSpeed) ? p.repeatSpeed : defaults.repeatSpeed,
       cursorStyle:cursorStyles.includes(p.cursorStyle) ? p.cursorStyle : defaults.cursorStyle,
       scrollback:scrollbackSizes.includes(p.scrollback) ? p.scrollback : defaults.scrollback,
+      screenReader:typeof p.screenReader==="boolean"?p.screenReader:false,
+      contrast:[1,4.5,7].includes(p.contrast)?p.contrast:1,
+      quickOrder:normalizeQuickKeys(p.quickOrder,p.quickHidden).order,
+      quickHidden:normalizeQuickKeys(p.quickOrder,p.quickHidden).hidden,
     };
   } catch { return {...defaults}; }
 }
@@ -364,8 +368,8 @@ const palettes = {
   }
 };
 let appearance = loadAppearance();
-const terminal = new Terminal({ cursorBlink: appearance.blink, cursorStyle: appearance.cursorStyle, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: appearance.scrollback, macOptionIsMeta: true, theme: palettes[resolvedTheme(appearance.theme)] });
-const fit = new FitAddon(), search = new SearchAddon();
+const terminal = new Terminal({ cursorBlink: appearance.blink, cursorStyle: appearance.cursorStyle, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: appearance.scrollback, macOptionIsMeta: true, screenReaderMode:appearance.screenReader, minimumContrastRatio:appearance.contrast, theme: palettes[resolvedTheme(appearance.theme)] });
+const fit = new FitAddon(), search = new SearchAddon({highlightLimit:200});
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
 function sendFrame(socket, frame, hidden) {
@@ -393,7 +397,9 @@ settingsDialog.innerHTML = `
   <form method="dialog">
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9 5l6 14M5.5 14h7M16 16h5m-2.5-2.5v5"/></svg><span><strong>Appearance</strong><small>Theme, typeface, and text size</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing, cursor, and scrollback</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><div class="setting-row"><label for="setting-cursor">Cursor shape</label><select id="setting-cursor"><option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option></select></div><div class="setting-row"><label for="setting-scrollback">Scrollback lines</label><select id="setting-scrollback" aria-describedby="scrollback-hint"><option value="500">500</option><option value="1500">1,500</option><option value="3000">3,000</option><option value="5000">5,000</option></select></div><small id="scrollback-hint">Reducing this limit discards the oldest lines from this browser’s terminal history.</small></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div><div class="quick-setting"><strong>Mobile quick keys</strong><small>Toggle or reorder fixed terminal keys on this device.</small><div id="quick-key-settings" role="group" aria-label="Mobile quick key order"></div></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19"/></svg><span><strong>Accessibility &amp; navigation</strong><small>Contrast, screen reader, and scrollback controls</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-reader">Screen reader support</label><input type="checkbox" id="setting-reader"></div><div class="setting-row"><label for="setting-contrast">Text contrast</label><select id="setting-contrast"><option value="1">Original colors</option><option value="4.5">Enhanced (4.5:1)</option><option value="7">High (7:1)</option></select></div><small>These options affect this browser only.</small><div class="operator-grid" role="group" aria-label="Local scrollback navigation"><button type="button" id="scroll-top">Top</button><button type="button" id="scroll-page-up">Page up</button><button type="button" id="scroll-page-down">Page down</button><button type="button" id="scroll-bottom">Latest</button></div><div class="quick-setting"><strong>Local workspace label</strong><small>For the verified active tab only; cleared when this page loses connection or is hidden.</small><label for="workspace-label">Label (24 characters)</label><input id="workspace-label" maxlength="24" autocomplete="off" spellcheck="false" autocorrect="off"><div class="operator-grid"><button type="button" id="workspace-label-apply">Apply label</button><button type="button" id="workspace-label-reset">Reset label</button></div><small id="workspace-label-note" role="status"></small></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span><strong>Connection diagnostics</strong><small>Session state and geometry, without terminal contents</small></span></summary><div class="settings-fields"><small>Local snapshot only; no commands, output, address, tokens or account details.</small><textarea id="diagnostics-value" readonly rows="8" aria-label="Local connection diagnostics" spellcheck="false" autocorrect="off" autocomplete="off"></textarea><div class="operator-grid"><button type="button" id="diagnostics-refresh">Refresh</button><button type="button" id="diagnostics-copy">Copy diagnostics</button></div><small id="diagnostics-note" role="status"></small></div></details>
     <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
     <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
   </form>
@@ -413,6 +419,9 @@ function syncSettings() {
   id("setting-repeat").checked = appearance.repeatBackspace;
   id("setting-repeat-speed").value = appearance.repeatSpeed;
   id("setting-repeat-speed").disabled = !appearance.repeatBackspace;
+  id("setting-reader").checked=appearance.screenReader;
+  id("setting-contrast").value=String(appearance.contrast);
+  syncQuickSettings();
 }
 const fontLoads = new Map();
 let faceRevision = 0;
@@ -465,6 +474,8 @@ function applyAppearance(save = true) {
   terminal.options.cursorStyle = appearance.cursorStyle;
   terminal.options.scrollback = appearance.scrollback;
   terminal.options.lineHeight = appearance.lineHeight;
+  terminal.options.screenReaderMode=appearance.screenReader;
+  terminal.options.minimumContrastRatio=appearance.contrast;
   document.querySelector("main").style.setProperty("--keyboard-size",String(appearance.keyboard / 100));
   if (save) {
     try { localStorage.setItem(appearanceKey,JSON.stringify(appearance)); } catch { /* Private browsing may disable storage. */ }
@@ -475,7 +486,7 @@ settingsButton.addEventListener("click",() => {
   for (const section of settingsDialog.querySelectorAll("details")) section.open = false;
   settingsDialog.showModal();
   settingsButton.setAttribute("aria-expanded","true");
-  settingsDialog.scrollTop = 0;
+  settingsDialog.scrollTop = 0;refreshDiagnostics();refreshWorkspaceLabel();
   id("settings-heading").focus({preventScroll:true});
 });
 id("settings-close").addEventListener("click",() => settingsDialog.close());
@@ -498,6 +509,33 @@ settingsDialog.addEventListener("close",() => {
   settingsButton.setAttribute("aria-expanded","false");
   settingsButton.focus({preventScroll:true});
 });
+id("setting-reader").addEventListener("change",event=>{
+  appearance.screenReader=event.target.checked;applyAppearance();
+});
+id("setting-contrast").addEventListener("change",event=>{
+  const choice=Number(event.target.value);
+  if(![1,4.5,7].includes(choice))return;
+  appearance.contrast=choice;applyAppearance();
+});
+for(const [control,scroll] of [["scroll-top",()=>terminal.scrollToTop()],["scroll-page-up",()=>terminal.scrollPages(-1)],
+    ["scroll-page-down",()=>terminal.scrollPages(1)],["scroll-bottom",()=>terminal.scrollToBottom()]]){
+  id(control).addEventListener("click",()=>{settingsDialog.close();scroll();});
+}
+let labelTarget=null;
+function refreshWorkspaceLabel(message=""){
+  const snapshot=workspaceTabs?.labelSnapshot();
+  labelTarget=snapshot??null;
+  id("workspace-label").value=snapshot?.label??"";
+  id("workspace-label").disabled=id("workspace-label-apply").disabled=id("workspace-label-reset").disabled=!snapshot;
+  id("workspace-label-note").textContent=message||(!snapshot?"Reconnect and refresh the workspace list first.":"Local only.");
+}
+function updateWorkspaceLabel(value){
+  if(normalizeWorkspaceLabel(value)===null){id("workspace-label-note").textContent="Use up to 24 characters without control characters.";return;}
+  if(!workspaceTabs?.setActiveLabel(labelTarget,value))refreshWorkspaceLabel("Active tab changed. Review before applying again.");
+  else refreshWorkspaceLabel("Label updated on this connection only.");
+}
+id("workspace-label-apply").addEventListener("click",()=>updateWorkspaceLabel(id("workspace-label").value));
+id("workspace-label-reset").addEventListener("click",()=>updateWorkspaceLabel(""));
 id("setting-spacing").addEventListener("change",event => {
   const value = Number(event.target.value);
   if (!lineHeights.includes(value)) return;
@@ -542,6 +580,7 @@ id("setting-size").addEventListener("input",event => setFontSize(Number(event.ta
 id("settings-reset").addEventListener("click",() => {
   appearance = {...defaults}; applyAppearance(false); void applyTerminalFace();
   keyboard.setLanguage("en");
+  keyboard.setQuickKeys(appearance.quickOrder,appearance.quickHidden);
   setFontSize(14,false);
   try { localStorage.removeItem(appearanceKey); localStorage.removeItem(fontKey); } catch { /* Reset still applies. */ }
   syncSettings();
@@ -567,11 +606,64 @@ pasteButton.before(copyButton);
 const copyDialog = document.createElement("dialog");
 copyDialog.id = "copy-dialog";
 copyDialog.setAttribute("aria-labelledby","copy-heading");
-copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-close">Done</button></div>';
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-redact">Preview redaction</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-save">Save .txt</button><button type="button" id="copy-close">Done</button></div>';
 document.querySelector("main").append(copyDialog);
 const copyValue = id("copy-value");
 const copyNote = id("copy-note");
 const copyConfirm = id("copy-confirm");
+const copySave = id("copy-save");
+let copyRevision=0, copyWriting=false, redactionUndo=null;
+function textStats(value) {
+  return {lines:value ? value.split(/\r\n|\r|\n/).length : 0, bytes:enc.encode(value).byteLength};
+}
+function textCount(value) {
+  const {lines,bytes}=textStats(value);
+  return lines + (lines===1 ? " line • " : " lines • ") + bytes.toLocaleString("en-US") + " UTF-8 bytes";
+}
+function selectedText(field) {
+  const start=field.selectionStart,end=field.selectionEnd;
+  return start<end ? field.value.slice(start,end) : field.value;
+}
+function redactSensitiveText(value) {
+  if(value.length>262144)return {text:value,count:0,limited:true};
+  let count=0;
+  const replace=()=>{count++;return "[REDACTED]";};
+  // Best-effort local preview: obvious structured examples only. No data
+  // is submitted and terminal buffer is unchanged. User must review.
+  const parts=value.split(/(\r\n|\n|\r)/),masked=[];
+  for(let i=0;i<parts.length;i+=2){
+    const begin=parts[i].trim().match(/^-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----$/);
+    if(!begin){masked.push(parts[i],parts[i+1]||"");continue;}
+    count++;masked.push("[REDACTED PRIVATE KEY BLOCK]");
+    const end="-----END "+begin[1]+"-----";
+    let j=i+2;while(j<parts.length&&parts[j].trim()!==end)j+=2;
+    if(j>=parts.length)break; // Partial block: mask the rest rather than leaking a fragment.
+    masked.push(parts[j+1]||"");i=j;
+  }
+  let text=masked.join("");
+  text=text.replace(/(\bAuthorization\s*:\s*(?:Bearer|Basic)\s+)([^\s]+)/gi,(_match,prefix,secret)=>secret==="[REDACTED]"?prefix+secret:prefix+replace());
+  text=text.replace(/(\b(?:[A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|API_KEY|ACCESS_KEY)[A-Z0-9_]*)\s*=\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s;]+)/gi,
+    (_match,prefix,secret)=>secret==="[REDACTED]"?prefix+secret:prefix+replace());
+  return {text,count};
+}
+function updateCopyControls() {
+  copyConfirm.disabled = copySave.disabled = id("copy-redact").disabled = !copyValue.value || copyWriting;
+  id("copy-redact-undo").hidden=!redactionUndo;
+  id("copy-redact-undo").disabled=copyWriting;
+  id("copy-count").textContent=textCount(selectedText(copyValue));
+}
+function localTextFilename(now=new Date()) {
+  return "osher-terminal-" + now.toISOString().replace(/[:.]/g,"-") + ".txt";
+}
+function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTimeout}={}) {
+  if (!value) return false;
+  const href=urls.createObjectURL(new Blob([value],{type:"text/plain;charset=utf-8"}));
+  const link=doc.createElement("a");
+  try {
+    link.href=href;link.download=localTextFilename(now);link.rel="noopener";doc.body.append(link);link.click();
+  } finally { link.remove();delay(()=>urls.revokeObjectURL(href),1000); }
+  return true;
+}
 const copyHint = "Review the visible text or choose Scrollback to include earlier output. Copy stays on this device.";
 const copyConfirmation = document.createElement("div");
 copyConfirmation.className = "sr-only";
@@ -592,8 +684,8 @@ function visibleTerminalText(includeScrollback = false) {
 function chooseText(text, selectAll) {
   copyValue.value = text;
   copyNote.textContent = copyHint;
-  copyConfirm.disabled = !text;
-  copyDialog.showModal();
+  copyRevision++;redactionUndo=null;updateCopyControls();
+  if(!copyDialog.open)copyDialog.showModal();
   if (selectAll) {
     copyValue.focus({preventScroll:true});
     copyValue.select();
@@ -604,10 +696,13 @@ function chooseText(text, selectAll) {
 }
 let confirmationTimer;
 async function copyFromTerminal() {
+  if(copyDialog.open || copyWriting)return;
   const selected = terminal.getSelection();
   if (!selected) { chooseText(visibleTerminalText(),false); return; }
+  copyWriting=true;
   try { await navigator.clipboard.writeText(selected); }
-  catch { chooseText(selected,true); return; }
+  catch { copyWriting=false;chooseText(selected,true); return; }
+  finally { copyWriting=false; }
   copyButton.dataset.copied = "true";
   copyConfirmation.textContent = "Copied";
   clearTimeout(confirmationTimer);
@@ -620,49 +715,88 @@ copyButton.addEventListener("click",copyFromTerminal);
 id("copy-scrollback").addEventListener("click", () => {
   // User initiated. Only the already-loaded in-memory buffer is included.
   copyValue.value = visibleTerminalText(true);
-  copyConfirm.disabled = !copyValue.value;
+  copyRevision++;redactionUndo=null;updateCopyControls();
   copyNote.textContent = "Loaded local scrollback. Review potentially sensitive output before copying.";
   copyValue.setSelectionRange(0, 0);
 });
 id("copy-select-all").addEventListener("click",() => {
   copyValue.focus({preventScroll:true});
-  copyValue.select();
+  copyValue.select();updateCopyControls();
 });
 copyValue.addEventListener("input",() => {
-  copyConfirm.disabled = !copyValue.value;
-  copyNote.textContent = copyHint;
+  copyRevision++;redactionUndo=null;updateCopyControls();copyNote.textContent = copyHint;
+});
+copyValue.addEventListener("select",updateCopyControls);
+id("copy-redact").addEventListener("click",()=>{
+  if(copyWriting)return;
+  const before=copyValue.value,start=copyValue.selectionStart,end=copyValue.selectionEnd,selected=start<end;
+  const result=redactSensitiveText(selected?before.slice(start,end):before);
+  if(result.limited){copyNote.textContent="Select a smaller passage (up to 262,144 characters) for local redaction preview.";return;}
+  if(!result.count){
+    copyNote.textContent="No additional obvious patterns found. Review all text before sharing.";return;
+  }
+  redactionUndo={value:before,start,end};
+  copyValue.value=selected?before.slice(0,start)+result.text+before.slice(end):result.text;copyRevision++;
+  copyValue.setSelectionRange(selected?start:0,selected?start+result.text.length:0);updateCopyControls();
+  copyNote.textContent=result.count+" pattern(s) masked in this local copy. Best effort only; review before sharing.";
+});
+id("copy-redact-undo").addEventListener("click",()=>{
+  if(!redactionUndo||copyWriting)return;
+  const {value,start,end}=redactionUndo;copyValue.value=value;redactionUndo=null;copyRevision++;
+  copyValue.setSelectionRange(start,end);updateCopyControls();copyNote.textContent="Original local copy restored.";
+});
+copySave.addEventListener("click",()=>{
+  try {
+    if(saveLocalText(selectedText(copyValue)))copyNote.textContent="Text download requested on this device.";
+  } catch {copyNote.textContent="This browser could not save the file. Use Copy instead.";}
 });
 copyConfirm.addEventListener("click",async () => {
   const value = copyValue.value;
   const start = copyValue.selectionStart;
   const end = copyValue.selectionEnd;
-  if (!value) return;
+  const revision=copyRevision;
+  if (!value || copyWriting) return;
+  copyWriting=true;updateCopyControls();
   const hasSelection = start < end;
   const contents = hasSelection ? value.slice(start,end) : value;
   // Call the clipboard directly from this tap so Safari retains user activation.
   try {
     await navigator.clipboard.writeText(contents);
-    if (copyDialog.open) copyNote.textContent = "Copied.";
+    if (copyDialog.open && revision===copyRevision) copyNote.textContent = "Copied.";
   } catch {
-    if (!copyDialog.open || copyValue.value !== value) return;
+    if (!copyDialog.open || revision!==copyRevision || copyValue.value !== value) return;
     copyValue.focus({preventScroll:true});
     copyValue.setSelectionRange(hasSelection ? start : 0,hasSelection ? end : value.length);
     copyNote.textContent = "Clipboard access was blocked. Use Copy in the selection menu.";
-  }
+  } finally {copyWriting=false;updateCopyControls();}
 });
 id("copy-close").addEventListener("click",() => copyDialog.close());
-copyDialog.addEventListener("close",() => { copyValue.value = ""; copyNote.textContent = ""; });
+copyDialog.addEventListener("close",() => {
+  copyRevision++;redactionUndo=null;copyValue.value="";copyNote.textContent="";updateCopyControls();
+  copyButton.focus({preventScroll:true});
+});
 const pasteDialog = document.createElement("dialog");
 pasteDialog.id = "paste-dialog";
 pasteDialog.setAttribute("aria-labelledby","paste-heading");
-pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
+pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><output id="paste-count" class="text-count" aria-live="off"></output><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-clear">Clear</button><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
 document.querySelector("main").append(pasteDialog);
 const pasteValue = id("paste-value");
 const pasteNote = id("paste-note");
+const pasteInsert=id("paste-insert");
+function updatePasteControls() {
+  const value=pasteValue.value;
+  const result=preparePaste(value, terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode);
+  const normalized=typeof result.value==="string" ? result.value : value.replace(/\r\n?/g,"\n").replace(/\n+$/,"");
+  id("paste-count").textContent=textCount(normalized)+" / 16,384 byte limit";
+  pasteInsert.disabled = pasteButton.disabled || !!result.message;
+  pasteValue.setAttribute("aria-invalid",String(!!value && !!result.message));
+  return result;
+}
 function preparePaste(input, bracketed) {
   const value = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
   if (!value) return {message:"No text to paste."};
   if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(value)) return {message:"Control characters cannot be pasted. Review the text."};
+  if (/[\u202a-\u202e\u2066-\u2069]/u.test(value)) return {message:"Invisible direction controls are not allowed in terminal paste. Remove them and try again."};
   if (!bracketed && /[\n\t]/.test(value)) return {message:"This shell accepts one line at a time. Review the text."};
   if (enc.encode(value).length > 16384) return {message:"This text is too long. Paste it in smaller parts."};
   return {value};
@@ -685,29 +819,53 @@ function insertPaste(text) {
 function reviewPaste(text = "", message = "Paste text here, then choose Insert.") {
   if (!pasteDialog.open) pasteDialog.showModal();
   pasteValue.value = text;
-  pasteNote.textContent = message;
+  const error=updatePasteControls().message;
+  pasteNote.textContent = text && error ? error : message;
   pasteValue.focus();
 }
 let clipboardReading = false;
 async function readClipboard() {
-  if (pasteButton.disabled || clipboardReading) return;
+  if (pasteButton.disabled || clipboardReading || pasteDialog.open) return;
   clipboardReading = true;
   try {
     const text = await navigator.clipboard.readText();
     // Always review before insertion, including single-line text. Clipboard
     // permission can resolve after switching tmux tabs or reconnecting.
-    reviewPaste(text, "Review the text and active tab, then choose Insert.");
-  } catch { reviewPaste(); }
+    if(!pasteDialog.open)reviewPaste(text, "Review the text and active tab, then choose Insert.");
+  } catch { if(!pasteDialog.open)reviewPaste(); }
   finally { clipboardReading = false; }
 }
 pasteButton.addEventListener("click", readClipboard);
+pasteValue.addEventListener("input",()=>{
+  pasteNote.textContent=updatePasteControls().message || "Review text, then choose Insert.";
+});
+id("paste-clear").addEventListener("click",()=>{
+  pasteValue.value="";pasteNote.textContent="Paste draft cleared.";updatePasteControls();pasteValue.focus();
+});
+// xterm handles native clipboard events itself. Capture at the terminal only
+// so hardware/OS paste uses the same explicit review and safety checks.
+const terminalScreen=id("screen");
+terminalScreen.addEventListener("paste",event=>{
+  event.preventDefault();event.stopImmediatePropagation();
+  if(!pasteDialog.open)reviewPaste(event.clipboardData?.getData("text/plain") || "", "Review pasted text before inserting.");
+}, true);
+terminalScreen.addEventListener("dragover",event=>event.preventDefault());
+terminalScreen.addEventListener("drop",event=>{
+  event.preventDefault();event.stopImmediatePropagation();
+  if(event.dataTransfer?.files?.length){if(!pasteDialog.open)reviewPaste("", "File drops cannot be uploaded through terminal paste.");return;}
+  const text=event.dataTransfer?.getData("text/plain");
+  if(text&&!pasteDialog.open)reviewPaste(text,"Review dropped text before inserting.");
+});
 id("paste-cancel").addEventListener("click", () => pasteDialog.close());
 id("paste-insert").addEventListener("click", () => {
   const error = insertPaste(pasteValue.value);
   if (error) pasteNote.textContent = error;
   else pasteDialog.close();
 });
-pasteDialog.addEventListener("close", () => { pasteValue.value = ""; });
+pasteDialog.addEventListener("close", () => {
+  pasteValue.value="";pasteNote.textContent="";updatePasteControls();
+  if(!pasteButton.disabled)pasteButton.focus({preventScroll:true});
+});
 const keys = id("keys");
 const keyboardToggle = id("keyboard-toggle");
 keyboardToggle.addEventListener("click", () => {
@@ -722,42 +880,138 @@ inputNotice.setAttribute("role", "status");
 inputNotice.hidden = true;
 document.querySelector("main").append(inputNotice);
 let inputNoticeTimer;
-function reportInput(outcome) {
-  // Never include the user's input in the notice or retry it automatically.
-  if (outcome === "sent") return;
-  inputNotice.textContent = outcome === "busy" ? "Connection busy. Input not sent." : "Disconnected. Input not sent.";
+function showTransientNotice(message) {
+  inputNotice.textContent=message;
   inputNotice.hidden = false;
   clearTimeout(inputNoticeTimer);
   inputNoticeTimer = setTimeout(() => { inputNotice.hidden = true; inputNotice.textContent = ""; }, 3000);
+}
+function reportInput(outcome) {
+  // Never include the user's input in the notice or retry it automatically.
+  if(outcome!=="sent")showTransientNotice(outcome==="busy"?"Connection busy. Input not sent.":"Disconnected. Input not sent.");
 }
 const keyboard = mountKeyboard(keys, data => reportInput(send("0", data)), {
   copy: copyFromTerminal,
   paste: readClipboard,
   canRepeat: () => appearance.repeatBackspace,
   repeatSpeed: () => appearance.repeatSpeed,
+  applicationCursor:()=>terminal.modes.applicationCursorKeysMode,
 });
-let clearOnFrame = true, reloadForAccess = false;
+const quickLabels={escape:"Escape",tab:"Tab",interrupt:"Control+C", "clear-screen":"Control+L",delete:"Delete"};
+function syncQuickSettings(focusKey=null,focusAction=null){
+  const root=id("quick-key-settings");
+  const rows=appearance.quickOrder.map((key,index)=>{
+    const row=document.createElement("div");row.className="quick-setting-row";
+    const label=document.createElement("label");
+    const toggle=document.createElement("input");toggle.type="checkbox";
+    toggle.checked=!appearance.quickHidden.includes(key);toggle.dataset.quickPreference=key;
+    label.append(toggle,document.createTextNode(quickLabels[key]));
+    toggle.addEventListener("change",()=>{
+      appearance.quickHidden=toggle.checked?appearance.quickHidden.filter(id=>id!==key):[...appearance.quickHidden,key];
+      keyboard.setQuickKeys(appearance.quickOrder,appearance.quickHidden);applyAppearance();
+    });
+    const move=(delta,title)=>{
+      const button=document.createElement("button");button.type="button";button.textContent=delta<0?"↑":"↓";
+      button.disabled=index+delta<0||index+delta>=appearance.quickOrder.length;
+      button.setAttribute("aria-label",title+" "+quickLabels[key]);
+      button.dataset.quickPreference=key;button.dataset.quickAction=String(delta);
+      button.addEventListener("click",()=>{
+        if(button.disabled)return;
+        const order=[...appearance.quickOrder],other=index+delta;
+        [order[index],order[other]]=[order[other],order[index]];
+        appearance.quickOrder=order;keyboard.setQuickKeys(order,appearance.quickHidden);applyAppearance();syncQuickSettings(key,String(delta));
+      });
+      return button;
+    };
+    row.append(label,move(-1,"Move up"),move(1,"Move down"));return row;
+  });
+  root.replaceChildren(...rows);
+  if(focusKey!==null){
+    const row=rows[appearance.quickOrder.indexOf(focusKey)];
+    const target=[...row.querySelectorAll("button")].find(b=>b.dataset.quickAction===focusAction&&!b.disabled);
+    (target||row.querySelector("input"))?.focus({preventScroll:true});
+  }
+}
+keyboard.setQuickKeys(appearance.quickOrder,appearance.quickHidden);
+let reloadForAccess = false,rendererOverloaded=false;
+const diagnostics=createConnectionDiagnostics();
+function refreshDiagnostics() {
+  const value=safeDiagnosticsText(diagnostics.snapshot(),{
+    online:navigator.onLine,rows:terminal.rows,columns:terminal.cols,theme:resolvedTheme(appearance.theme),
+    tabsFresh:id("workspace-tabs").dataset.fresh==="true",
+  });
+  id("diagnostics-value").value=value;id("diagnostics-note").textContent="";
+  return value;
+}
+id("diagnostics-refresh").addEventListener("click",refreshDiagnostics);
+id("diagnostics-copy").addEventListener("click",async()=>{
+  const value=refreshDiagnostics();
+  try {await navigator.clipboard.writeText(value);if(settingsDialog.open)id("diagnostics-note").textContent="Local diagnostics copied.";}
+  catch{if(settingsDialog.open){id("diagnostics-value").select();id("diagnostics-note").textContent="Use the selection menu to copy this snapshot.";}}
+});
 const reconnectButton = id("reconnect");
+const retryCountdown=document.createElement("output");
+retryCountdown.id="retry-countdown";retryCountdown.hidden=true;
+retryCountdown.setAttribute("aria-live","off");
+clock?.after(retryCountdown);
+let retryDeadline=null,retryTick=null;
+function clearRetryCountdown(){
+  clearInterval(retryTick);retryTick=null;retryDeadline=null;
+  retryCountdown.hidden=true;retryCountdown.textContent="";
+  if(clock)clock.hidden=false;
+  id("state").removeAttribute("aria-describedby");
+}
+function updateRetryCountdown(){
+  if(retryDeadline===null||document.hidden)return;
+  const sec=Math.max(0,Math.ceil((retryDeadline-Date.now())/1000));
+  retryCountdown.textContent=sec?"Retry in "+sec+"s":"Retrying…";
+}
+function showRetryCountdown(delay){
+  clearRetryCountdown();
+  if(delay===null||document.hidden)return;
+  retryDeadline=Date.now()+delay;
+  retryCountdown.hidden=false;if(clock)clock.hidden=true;
+  id("state").setAttribute("aria-describedby","retry-countdown");
+  updateRetryCountdown();retryTick=setInterval(updateRetryCountdown,250);
+}
+const renderer=createOrderedRenderer({
+  write:(bytes,done)=>terminal.write(bytes,done),
+  reset(){
+    terminal.reset();clearSearchResult();showSearchPanel(!!query.value);resize();
+  },
+  overflow(){
+    // Browser WebSocket has no read-backpressure API. Stop the transport
+    // and require an explicit reconnect so sustained output cannot loop.
+    // The tmux workspace remains on the server; no command is replayed.
+    const socket=connection.socket;
+    rendererOverloaded=true;
+    showTransientNotice("Output exceeded local render capacity. Reconnect manually.");
+    if(socket?.readyState===1){try{socket.close(1000,"Local renderer busy");}catch{/* Controller will handle transport failure. */}}
+  },
+});
 const connection = resilientConnection({
   visible: () => !document.hidden, online: () => navigator.onLine,
+  onRetry:showRetryCountdown,
   status(text, ready, reload = false) {
-    id("state").textContent = ready ? "Live" : text;
+    diagnostics.record(rendererOverloaded&&text==="Session closed"?"Render limit reached":text,ready);
+    id("state").textContent = ready ? "Live" : rendererOverloaded&&text==="Session closed"?"Render limit reached":text;
     id("state").dataset.ready = String(ready);
     id("state").dataset.offline = String(text === "Offline");
     keyboard.setReady(ready);
     pasteButton.disabled = !ready;
+    if(pasteDialog.open)updatePasteControls();
     reloadForAccess = reload;
     const label = reload ? "Reload page to reconnect to terminal" : "Reconnect terminal";
     reconnectButton.title = label;
     reconnectButton.setAttribute("aria-label", label);
   },
   restored(socket) {
-    clearOnFrame = true;
+    rendererOverloaded=false;renderer.start();
     fit.fit();
     sentGeometry = JSON.stringify({columns:terminal.cols,rows:terminal.rows});
     socket.send(enc.encode(JSON.stringify({AuthToken:"",columns:terminal.cols,rows:terminal.rows})));
   },
-  stopped() {},
+  stopped() { renderer.stop(); },
   connect(callbacks) {
     const uri = new URL("/ws", location.href);
     uri.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -769,11 +1023,7 @@ const connection = resilientConnection({
       if (!(event.data instanceof ArrayBuffer)) return;
       const frame = new Uint8Array(event.data);
       if (frame.length < 2 || frame[0] !== 48 || !callbacks.received()) return; // Only actual ttyd output; never render server HTML.
-      if (clearOnFrame) {
-        terminal.reset(); search.clearDecorations(); query.removeAttribute("aria-invalid"); searchStatus.textContent = "";
-        clearOnFrame = false; resize();
-      }
-      terminal.write(frame.subarray(1));
+      renderer.enqueue(frame.subarray(1));
     });
     return socket;
   },
@@ -783,7 +1033,12 @@ terminal.onData(data => {
   if (pasteAttempt) pasteAttempt.outcome = outcome;
   else reportInput(outcome);
 });
-new ResizeObserver(resize).observe(id("screen"));
+new ResizeObserver(()=>{
+  if(document.hidden||resizeQueued)return;
+  resizeQueued=true;
+  requestAnimationFrame(()=>{resizeQueued=false;if(!document.hidden)resize();});
+}).observe(id("screen"));
+let resizeQueued=false;
 function setFontSize(size,save = true) {
   if (!Number.isFinite(size)) return;
   terminal.options.fontSize = Math.min(25, Math.max(10, size));
@@ -794,31 +1049,108 @@ function setFontSize(size,save = true) {
   resize();
 }
 const query = id("query");
-const searchStatus = document.createElement("output");
-searchStatus.className = "sr-only";
-searchStatus.setAttribute("role", "status");
-id("find").append(searchStatus);
+query.maxLength=256;
+query.setAttribute("aria-controls","search-panel");
+query.setAttribute("aria-expanded","false");
+const searchPanel=document.createElement("section");
+searchPanel.id="search-panel";searchPanel.setAttribute("aria-label","Search controls");searchPanel.hidden=true;
+searchPanel.innerHTML='<div class="search-controls"><button type="button" id="search-prev" aria-label="Previous match">←</button><button type="button" id="search-next" aria-label="Next match">→</button><output id="search-match" role="status"></output><button type="button" id="search-clear">Clear</button><button type="button" id="search-hide" aria-label="Hide search controls">×</button></div><div class="search-options"><label><input id="search-case" type="checkbox">Match case</label><label><input id="search-whole" type="checkbox">Whole word</label></div>';
+terminalScreen.append(searchPanel);
+const searchStatus = id("search-match");
+let searchEngaged=false,searchResult=false,currentCount=null,searchRunning=false;
+const searchOptions=()=>({
+  regex:false,
+  caseSensitive:id("search-case").checked,
+  wholeWord:id("search-whole").checked,
+  decorations:{matchBackground:resolvedTheme(appearance.theme)==="dark"?"#574C28":"#FCE7A8",matchOverviewRuler:"#B18C31",
+    activeMatchBackground:resolvedTheme(appearance.theme)==="dark"?"#536A9E":"#BCD3FF",activeMatchColorOverviewRuler:"#4470D4",activeMatchBorder:"#4470D4"}
+});
+function showSearchPanel(show) {
+  searchPanel.hidden=!show;
+  query.setAttribute("aria-expanded",String(show));
+  const empty=!query.value;
+  id("search-prev").disabled=id("search-next").disabled=id("search-clear").disabled=empty;
+}
+function clearSearchResult() {
+  searchEngaged=false;searchResult=false;currentCount=null;
+  search.clearDecorations();query.removeAttribute("aria-invalid");searchStatus.textContent="";
+}
+function paintSearchResult() {
+  if(!searchEngaged)return;
+  let text=searchResult?"Match found":"No match found";
+  if(searchResult&&currentCount?.resultCount>0) {
+    const {resultIndex,resultCount}=currentCount;
+    text=resultCount>=200?"200+ matches (highlight capped)":
+      resultIndex>=0 ? (resultIndex+1)+" / "+resultCount : resultCount+" matches";
+  }
+  if(searchStatus.textContent!==text)searchStatus.textContent=text;
+  query.setAttribute("aria-invalid",String(!searchResult));
+}
+search.onDidChangeResults(result=>{
+  if(!searchEngaged)return;
+  currentCount=result;
+  if(!searchRunning)paintSearchResult();
+});
 function runSearch(previous = false) {
-  if (!query.value) { search.clearDecorations(); searchStatus.textContent = ""; return; }
-  const match = previous ? search.findPrevious(query.value,{regex:false}) : search.findNext(query.value,{regex:false});
-  searchStatus.textContent = match ? "Match found" : "No match found";
-  query.setAttribute("aria-invalid", String(!match));
+  if (!query.value) { clearSearchResult();showSearchPanel(false);return; }
+  showSearchPanel(true);
+  searchEngaged=true;currentCount=null;
+  if(query.value.length>256){searchResult=false;searchStatus.textContent="Search term too long";query.setAttribute("aria-invalid","true");return;}
+  const opts=searchOptions();
+  searchRunning=true;
+  try {searchResult=previous ? search.findPrevious(query.value,opts) : search.findNext(query.value,opts);}
+  catch {searchResult=false;currentCount=null;}
+  finally {searchRunning=false;}
+  paintSearchResult();
+}
+function resetSearch(){
+  query.value="";clearSearchResult();showSearchPanel(false);
 }
 id("find").addEventListener("submit", event => { event.preventDefault(); runSearch(); });
 query.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); runSearch(true); }
-  if (event.key === "Escape") { event.preventDefault(); query.value = ""; query.removeAttribute("aria-invalid"); runSearch(); }
+  if (event.key === "Escape") { event.preventDefault();resetSearch(); }
 });
-query.addEventListener("input", () => {
-  query.removeAttribute("aria-invalid");
-  search.clearDecorations(); searchStatus.textContent = "";
-});
+query.addEventListener("input", () => {clearSearchResult();showSearchPanel(!!query.value);});
+query.addEventListener("focus",()=>{if(query.value)showSearchPanel(true);});
+id("search-prev").addEventListener("click",()=>runSearch(true));
+id("search-next").addEventListener("click",()=>runSearch());
+id("search-clear").addEventListener("click",()=>{resetSearch();query.focus();});
+id("search-hide").addEventListener("click",()=>{showSearchPanel(false);query.blur();});
+searchPanel.addEventListener("keydown",event=>{if(event.key==="Escape"){event.preventDefault();resetSearch();query.focus();}});
+for(const key of ["search-case","search-whole"])id(key).addEventListener("change",()=>{clearSearchResult();if(query.value)runSearch();});
 query.title = "Find next: Enter · Find previous: Shift+Enter · Clear: Escape";
+
+const latestButton=document.createElement("button");
+latestButton.id="scroll-latest";latestButton.type="button";latestButton.hidden=true;terminalScreen.append(latestButton);
+let scrollUpdatePending=false;
+function updateScrollNotice() {
+  if(scrollUpdatePending||document.hidden)return;
+  scrollUpdatePending=true;
+  requestAnimationFrame(()=>{
+    scrollUpdatePending=false;
+    const {baseY,viewportY}=terminal.buffer.active;
+    const lines=Math.max(0,baseY-viewportY);
+    latestButton.hidden=lines===0;
+    const label=lines ? "↓ Latest ("+lines+" lines)" : "↓ Latest";
+    if(latestButton.textContent!==label){
+      latestButton.textContent=label;
+      latestButton.setAttribute("aria-label",lines ? "Jump to latest output, "+lines+" lines below" : "Jump to latest output");
+    }
+  });
+}
+latestButton.addEventListener("click",()=>{terminal.scrollToBottom();updateScrollNotice();});
+terminal.onScroll(updateScrollNotice);
+terminal.onWriteParsed(updateScrollNotice);
+document.addEventListener("visibilitychange",updateScrollNotice);
 reconnectButton.addEventListener("click", () => {
   if (reloadForAccess) location.reload();
   else connection.manual();
 });
-document.addEventListener("visibilitychange", () => document.hidden ? connection.background() : connection.foreground());
+document.addEventListener("visibilitychange", () => {
+  if(document.hidden)connection.background();
+  else {connection.foreground();resize();}
+});
 window.addEventListener("pagehide", () => connection.background());
 window.addEventListener("pageshow", () => connection.foreground());
 window.addEventListener("online", () => connection.online());
