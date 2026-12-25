@@ -117,12 +117,12 @@ test("search panel is bounded, literal, touch navigable and clears on edit or es
   const query=make();query.value="a.b";nodes.set("query",query);
   const form=make();nodes.set("find",form);
   const panel=make(),screen=make();
-  let found=true;
+  let found=true,failDecorations=false;
   const ctx={
     id:id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id);},
     document:{createElement:()=>panel},terminalScreen:screen,
     resolvedTheme:()=>"dark",appearance:{theme:"system"},
-    search:{onDidChangeResults(fn){this.emit=fn;},findNext(v,o){calls.push(["next",v,o.regex,o.caseSensitive,o.wholeWord]);this.emit({resultIndex:1,resultCount:3});return found;},
+    search:{onDidChangeResults(fn){this.emit=fn;},findNext(v,o){calls.push(["next",v,o.regex,o.caseSensitive,o.wholeWord]);if(failDecorations&&o.decorations)throw Error("fixture decoration failure");this.emit({resultIndex:1,resultCount:3});return found;},
       findPrevious(v,o){calls.push(["prev",v,o.regex,o.caseSensitive,o.wholeWord]);this.emit({resultIndex:-1,resultCount:0});return found;},
       clearDecorations(){calls.push(["clear"]);}},
   };
@@ -152,6 +152,9 @@ test("search panel is bounded, literal, touch navigable and clears on edit or es
   query.value="new";query.listeners.input();
   assert.equal(panel.hidden,false);nodes.get("search-hide").listeners.click();assert.equal(panel.hidden,true);
   query.listeners.focus();assert.equal(panel.hidden,false,"input focus restores hidden controls");
+  failDecorations=true;form.listeners.submit({preventDefault(){}});
+  assert.equal(nodes.get("search-match").textContent,"Match found (highlights unavailable)");
+  assert.equal(query.attrs["aria-invalid"],"false");
 });
 
 test("normalized paste supports Hebrew and UTF-8 byte limits; rejects invisible direction overrides", () => {

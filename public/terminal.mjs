@@ -368,7 +368,9 @@ const palettes = {
   }
 };
 let appearance = loadAppearance();
-const terminal = new Terminal({ cursorBlink: appearance.blink, cursorStyle: appearance.cursorStyle, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: appearance.scrollback, macOptionIsMeta: true, screenReaderMode:appearance.screenReader, minimumContrastRatio:appearance.contrast, theme: palettes[resolvedTheme(appearance.theme)] });
+// The pinned xterm SearchAddon uses xterm's browser-local decoration API
+// for bounded highlights. This does not add a transport or shell capability.
+const terminal = new Terminal({ allowProposedApi:true, cursorBlink: appearance.blink, cursorStyle: appearance.cursorStyle, fontSize: savedSize ?? 14, fontFamily: Object.hasOwn(bundledFonts,appearance.face) ? defaultFace : fonts[appearance.face], fontWeight: "normal", fontWeightBold: "bold", lineHeight: appearance.lineHeight, scrollback: appearance.scrollback, macOptionIsMeta: true, screenReaderMode:appearance.screenReader, minimumContrastRatio:appearance.contrast, theme: palettes[resolvedTheme(appearance.theme)] });
 const fit = new FitAddon(), search = new SearchAddon({highlightLimit:200});
 terminal.loadAddon(fit); terminal.loadAddon(search); terminal.open(id("screen")); fit.fit();
 const enc = new TextEncoder();
@@ -1057,7 +1059,7 @@ searchPanel.id="search-panel";searchPanel.setAttribute("aria-label","Search cont
 searchPanel.innerHTML='<div class="search-controls"><button type="button" id="search-prev" aria-label="Previous match">←</button><button type="button" id="search-next" aria-label="Next match">→</button><output id="search-match" role="status"></output><button type="button" id="search-clear">Clear</button><button type="button" id="search-hide" aria-label="Hide search controls">×</button></div><div class="search-options"><label><input id="search-case" type="checkbox">Match case</label><label><input id="search-whole" type="checkbox">Whole word</label></div>';
 terminalScreen.append(searchPanel);
 const searchStatus = id("search-match");
-let searchEngaged=false,searchResult=false,currentCount=null,searchRunning=false;
+let searchEngaged=false,searchResult=false,currentCount=null,searchRunning=false,highlightUnavailable=false,searchFailed=false;
 const searchOptions=()=>({
   regex:false,
   caseSensitive:id("search-case").checked,
@@ -1072,19 +1074,20 @@ function showSearchPanel(show) {
   id("search-prev").disabled=id("search-next").disabled=id("search-clear").disabled=empty;
 }
 function clearSearchResult() {
-  searchEngaged=false;searchResult=false;currentCount=null;
-  search.clearDecorations();query.removeAttribute("aria-invalid");searchStatus.textContent="";
+  searchEngaged=false;searchResult=false;currentCount=null;highlightUnavailable=false;searchFailed=false;
+  try{search.clearDecorations();}catch{/* A failed decoration must not trap search controls. */}
+  query.removeAttribute("aria-invalid");searchStatus.textContent="";
 }
 function paintSearchResult() {
   if(!searchEngaged)return;
-  let text=searchResult?"Match found":"No match found";
-  if(searchResult&&currentCount?.resultCount>0) {
+  let text=searchFailed?"Search unavailable":searchResult?(highlightUnavailable?"Match found (highlights unavailable)":"Match found"):"No match found";
+  if(searchResult&&!highlightUnavailable&&currentCount?.resultCount>0) {
     const {resultIndex,resultCount}=currentCount;
     text=resultCount>=200?"200+ matches (highlight capped)":
       resultIndex>=0 ? (resultIndex+1)+" / "+resultCount : resultCount+" matches";
   }
   if(searchStatus.textContent!==text)searchStatus.textContent=text;
-  query.setAttribute("aria-invalid",String(!searchResult));
+  if(searchFailed)query.removeAttribute("aria-invalid");else query.setAttribute("aria-invalid",String(!searchResult));
 }
 search.onDidChangeResults(result=>{
   if(!searchEngaged)return;
@@ -1094,12 +1097,21 @@ search.onDidChangeResults(result=>{
 function runSearch(previous = false) {
   if (!query.value) { clearSearchResult();showSearchPanel(false);return; }
   showSearchPanel(true);
-  searchEngaged=true;currentCount=null;
+  searchEngaged=true;currentCount=null;highlightUnavailable=false;searchFailed=false;
   if(query.value.length>256){searchResult=false;searchStatus.textContent="Search term too long";query.setAttribute("aria-invalid","true");return;}
   const opts=searchOptions();
+  const find=options=>previous ? search.findPrevious(query.value,options) : search.findNext(query.value,options);
   searchRunning=true;
-  try {searchResult=previous ? search.findPrevious(query.value,opts) : search.findNext(query.value,opts);}
-  catch {searchResult=false;currentCount=null;}
+  try {searchResult=find(opts);}
+  catch {
+    // A decoration/render incompatibility must never turn a valid literal
+    // search into a misleading "No match". Retry once without highlights.
+    highlightUnavailable=true;currentCount=null;
+    try{search.clearDecorations();}catch{}
+    const {decorations,...plain}=opts;
+    try{searchResult=find(plain);}
+    catch{searchResult=false;searchFailed=true;}
+  }
   finally {searchRunning=false;}
   paintSearchResult();
 }
