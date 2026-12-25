@@ -1082,8 +1082,10 @@ main {
 .quick-setting-row button {min-width:44px;min-height:44px}
 #keys .mobile-quick-row[hidden] {display:none}
 @media (orientation:landscape) and (max-height:520px) and (pointer:coarse) {
-  main {min-height:0;height:100dvh;grid-template-rows:auto minmax(6rem,1fr) auto}
-  #keys:not([hidden]) {max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+  /* Keep the viewport usable before allocating space to a scrollable
+     keyboard. The full tap targets remain available by scrolling. */
+  main {min-height:0;height:100dvh;grid-template-rows:auto minmax(min(10rem,40dvh),1fr) auto}
+  #keys:not([hidden]) {max-height:clamp(4.5rem,28dvh,8rem);overflow:auto;overscroll-behavior:contain}
 }
 
 /* Keep Done/Reset in reach even when the expanded keyboard preferences

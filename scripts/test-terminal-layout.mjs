@@ -362,7 +362,7 @@ try{
     const keys=document.getElementById("keys"),screen=document.getElementById("screen");
     return {keys:keys.getBoundingClientRect().height,screen:screen.getBoundingClientRect().height,width:document.documentElement.scrollWidth};
   })()`);
-  assert(compact.keys<=165&&compact.screen>=72&&compact.width<=844,JSON.stringify(compact));
+  assert(compact.keys<=113&&compact.screen>=72&&compact.width<=844,JSON.stringify(compact));
   await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
   await tap("#keyboard-toggle");
   await tap("#copy-button");
