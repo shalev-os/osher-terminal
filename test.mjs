@@ -249,3 +249,68 @@ console.log("Phone keyboard symbols and arrows passed.");
   list.children[0].children[1].listeners.click();
   assert.equal(requests.length,5,"last tab cannot be closed by the UI");
 }
+
+{
+  // A socket may close while sending the initial geometry. Treat that as a
+  // failed handshake, not an uncaught event-handler exception.
+  let serial = 0, isOnline = false, initThrows = true;
+  const timers = new Map(), wires = [], state = [];
+  const controller = resilientConnection({
+    connect(cb) {
+      const wire = {readyState:0, close(){this.readyState=3;cb.closed(1000);},
+        open(){this.readyState=1;cb.opened();}, data(){return cb.received();},
+        drop(code){this.readyState=3;cb.closed(code);}};
+      wires.push(wire);
+      return wire;
+    },
+    visible:()=>true,online:()=>isOnline,
+    set(fn,ms){timers.set(++serial,{fn,ms});return serial;},
+    clear(id){timers.delete(id);}, status(...args){state.push(args);},
+    restored(){if(initThrows) throw new Error("socket closed");}, stopped(){},
+  });
+  controller.start();
+  assert.deepEqual(state.at(-1),["Offline",false]);
+  assert.equal(wires.length,0);
+  isOnline=true;controller.online();wires[0].open();
+  assert.deepEqual(state.at(-1),["Reconnecting…",false]);
+  assert.equal(wires[0].data(),false);
+  assert.equal(timers.size,1);
+  const [id,retry]=timers.entries().next().value;
+  assert.equal(retry.ms,350);
+  timers.delete(id);initThrows=false;retry.fn();
+  wires[1].open();assert.equal(wires[1].data(),true);
+  wires[1].drop(1006);
+  const count=state.length;
+  wires[1].drop(1006); // Ignore a duplicate stale event.
+  assert.equal(state.length,count);
+  assert.equal(timers.size,1);
+  controller.stop();
+  assert.equal(timers.size,0);
+  console.log("Initial offline state, handshake-close race and duplicate events passed.");
+}
+
+{
+  const old = globalThis.document;
+  const listeners={};
+  globalThis.document={createElement:()=>new Element(),createElementNS:()=>new Element(),
+    addEventListener(name,cb){listeners[name]=cb;},hidden:false};
+  try {
+    const root = new Element(), bytes=[];
+    const keyboard=mountKeyboard(root,key=>bytes.push(key));
+    keyboard.setReady(true);
+    const desktop=root.children[1], bottom=desktop.children[5];
+    const ctrl=bottom.children[1];
+    const c=desktop.children[4].children[3];
+    ctrl.click();assert.equal(ctrl.attributes["aria-pressed"],"true");
+    globalThis.document.hidden=true;listeners.visibilitychange();
+    assert.equal(ctrl.attributes["aria-pressed"],"false");
+    globalThis.document.hidden=false;
+    ctrl.click();keyboard.setReady(false);keyboard.setReady(true);
+    assert.equal(ctrl.attributes["aria-pressed"],"false");
+    c.click();assert.equal(bytes.pop(),"c");
+    ctrl.click();keyboard.clearTransient();
+    assert.equal(ctrl.attributes["aria-pressed"],"false");
+    c.click();assert.equal(bytes.pop(),"c");
+    console.log("Transient keyboard modifiers clear on background, disconnect and hide.");
+  } finally { if(old===undefined)delete globalThis.document;else globalThis.document=old; }
+}

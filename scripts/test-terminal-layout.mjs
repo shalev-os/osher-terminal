@@ -265,6 +265,11 @@ try{
       focus: getComputedStyle(search).outlineStyle
     };
   })()`);
+  assert.equal(await run("document.getElementById('setting-theme').value"),"system");
+  await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
+  await eventually(()=>run("document.documentElement.dataset.theme==='dark'"),"default system dark");
+  await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"light"}]});
+  await eventually(()=>run("document.documentElement.dataset.theme==='light'"),"default system light");
   const light = await readShell();
   assert.equal(light.canvas,"rgb(255, 255, 255)");
   assert.equal(light.body,light.canvas);
@@ -277,6 +282,7 @@ try{
   };
   await choose("dark");
   await run("document.getElementById('query').focus()");
+  assert.equal(await run("document.getElementById('setting-theme').value"),"dark");
   const dark = await readShell();
   assert.deepEqual(dark.buttonRadii,light.buttonRadii);
   assert.deepEqual(dark,{
@@ -306,6 +312,7 @@ try{
   await tap("#settings-close");
   await drawerClosed();
   await choose("light");
+  await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
   assert.equal((await readShell()).chrome,"#ffffff");
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,

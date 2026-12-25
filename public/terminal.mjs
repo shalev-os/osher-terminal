@@ -328,7 +328,7 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"light", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"system", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500};
 const cursorStyles = ["block","bar","underline"];
 const scrollbackSizes = [500,1500,3000,5000];
 const lineHeights = [1.15,1.3,1.5];
@@ -375,7 +375,12 @@ function sendFrame(socket, frame, hidden) {
   return "sent";
 }
 const send = (type, data) => sendFrame(connection.socket, enc.encode(type + data), document.hidden);
-const resize = () => { fit.fit(); send("1", JSON.stringify({columns:terminal.cols, rows:terminal.rows})); };
+let sentGeometry;
+const resize = () => {
+  fit.fit();
+  const geometry = JSON.stringify({columns:terminal.cols, rows:terminal.rows});
+  if (geometry !== sentGeometry && send("1", geometry) === "sent") sentGeometry = geometry;
+};
 const settingsButton = id("settings-button");
 const settingsDialog = document.createElement("dialog");
 settingsDialog.id = "settings-dialog";
@@ -562,19 +567,21 @@ pasteButton.before(copyButton);
 const copyDialog = document.createElement("dialog");
 copyDialog.id = "copy-dialog";
 copyDialog.setAttribute("aria-labelledby","copy-heading");
-copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-close">Done</button></div>';
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-close">Done</button></div>';
 document.querySelector("main").append(copyDialog);
 const copyValue = id("copy-value");
 const copyNote = id("copy-note");
 const copyConfirm = id("copy-confirm");
-const copyHint = "Copy uses your selection, or all text if nothing is selected.";
+const copyHint = "Review the visible text or choose Scrollback to include earlier output. Copy stays on this device.";
 const copyConfirmation = document.createElement("div");
 copyConfirmation.className = "sr-only";
 copyConfirmation.setAttribute("role","status");
 copyButton.after(copyConfirmation);
-function visibleTerminalText() {
+function visibleTerminalText(includeScrollback = false) {
   const buffer = terminal.buffer.active, lines = [];
-  for (let n = buffer.viewportY; n < Math.min(buffer.length,buffer.viewportY + terminal.rows); n++) {
+  const start = includeScrollback ? 0 : buffer.viewportY;
+  const end = includeScrollback ? buffer.length : Math.min(buffer.length,buffer.viewportY + terminal.rows);
+  for (let n = start; n < end; n++) {
     const line = buffer.getLine(n);
     if (!line) continue;
     if (line.isWrapped && lines.length) lines[lines.length-1] += line.translateToString(true);
@@ -610,6 +617,13 @@ async function copyFromTerminal() {
   },1500);
 }
 copyButton.addEventListener("click",copyFromTerminal);
+id("copy-scrollback").addEventListener("click", () => {
+  // User initiated. Only the already-loaded in-memory buffer is included.
+  copyValue.value = visibleTerminalText(true);
+  copyConfirm.disabled = !copyValue.value;
+  copyNote.textContent = "Loaded local scrollback. Review potentially sensitive output before copying.";
+  copyValue.setSelectionRange(0, 0);
+});
 id("copy-select-all").addEventListener("click",() => {
   copyValue.focus({preventScroll:true});
   copyValue.select();
@@ -641,7 +655,7 @@ copyDialog.addEventListener("close",() => { copyValue.value = ""; copyNote.textC
 const pasteDialog = document.createElement("dialog");
 pasteDialog.id = "paste-dialog";
 pasteDialog.setAttribute("aria-labelledby","paste-heading");
-pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off"></textarea><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
+pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
 document.querySelector("main").append(pasteDialog);
 const pasteValue = id("paste-value");
 const pasteNote = id("paste-note");
@@ -674,13 +688,17 @@ function reviewPaste(text = "", message = "Paste text here, then choose Insert."
   pasteNote.textContent = message;
   pasteValue.focus();
 }
+let clipboardReading = false;
 async function readClipboard() {
-  if (pasteButton.disabled) return;
-  let text;
-  try { text = await navigator.clipboard.readText(); }
-  catch { reviewPaste(); return; }
-  const error = insertPaste(text);
-  if (error) reviewPaste(text, error);
+  if (pasteButton.disabled || clipboardReading) return;
+  clipboardReading = true;
+  try {
+    const text = await navigator.clipboard.readText();
+    // Always review before insertion, including single-line text. Clipboard
+    // permission can resolve after switching tmux tabs or reconnecting.
+    reviewPaste(text, "Review the text and active tab, then choose Insert.");
+  } catch { reviewPaste(); }
+  finally { clipboardReading = false; }
 }
 pasteButton.addEventListener("click", readClipboard);
 id("paste-cancel").addEventListener("click", () => pasteDialog.close());
@@ -694,9 +712,25 @@ const keys = id("keys");
 const keyboardToggle = id("keyboard-toggle");
 keyboardToggle.addEventListener("click", () => {
   keys.hidden = !keys.hidden;
+  if (keys.hidden) keyboard.clearTransient();
   keyboardToggle.setAttribute("aria-expanded", String(!keys.hidden));
 });
-const keyboard = mountKeyboard(keys, data => send("0", data), {
+const inputNotice = document.createElement("output");
+inputNotice.id = "input-notice";
+inputNotice.className = "input-notice";
+inputNotice.setAttribute("role", "status");
+inputNotice.hidden = true;
+document.querySelector("main").append(inputNotice);
+let inputNoticeTimer;
+function reportInput(outcome) {
+  // Never include the user's input in the notice or retry it automatically.
+  if (outcome === "sent") return;
+  inputNotice.textContent = outcome === "busy" ? "Connection busy. Input not sent." : "Disconnected. Input not sent.";
+  inputNotice.hidden = false;
+  clearTimeout(inputNoticeTimer);
+  inputNoticeTimer = setTimeout(() => { inputNotice.hidden = true; inputNotice.textContent = ""; }, 3000);
+}
+const keyboard = mountKeyboard(keys, data => reportInput(send("0", data)), {
   copy: copyFromTerminal,
   paste: readClipboard,
   canRepeat: () => appearance.repeatBackspace,
@@ -720,6 +754,7 @@ const connection = resilientConnection({
   restored(socket) {
     clearOnFrame = true;
     fit.fit();
+    sentGeometry = JSON.stringify({columns:terminal.cols,rows:terminal.rows});
     socket.send(enc.encode(JSON.stringify({AuthToken:"",columns:terminal.cols,rows:terminal.rows})));
   },
   stopped() {},
@@ -734,7 +769,10 @@ const connection = resilientConnection({
       if (!(event.data instanceof ArrayBuffer)) return;
       const frame = new Uint8Array(event.data);
       if (frame.length < 2 || frame[0] !== 48 || !callbacks.received()) return; // Only actual ttyd output; never render server HTML.
-      if (clearOnFrame) { terminal.reset(); clearOnFrame = false; }
+      if (clearOnFrame) {
+        terminal.reset(); search.clearDecorations(); query.removeAttribute("aria-invalid"); searchStatus.textContent = "";
+        clearOnFrame = false; resize();
+      }
       terminal.write(frame.subarray(1));
     });
     return socket;
@@ -743,6 +781,7 @@ const connection = resilientConnection({
 terminal.onData(data => {
   const outcome = send("0", data);
   if (pasteAttempt) pasteAttempt.outcome = outcome;
+  else reportInput(outcome);
 });
 new ResizeObserver(resize).observe(id("screen"));
 function setFontSize(size,save = true) {
@@ -754,7 +793,27 @@ function setFontSize(size,save = true) {
   syncSettings();
   resize();
 }
-id("find").addEventListener("submit", event => { event.preventDefault(); if(id("query").value) search.findNext(id("query").value,{regex:false}); });
+const query = id("query");
+const searchStatus = document.createElement("output");
+searchStatus.className = "sr-only";
+searchStatus.setAttribute("role", "status");
+id("find").append(searchStatus);
+function runSearch(previous = false) {
+  if (!query.value) { search.clearDecorations(); searchStatus.textContent = ""; return; }
+  const match = previous ? search.findPrevious(query.value,{regex:false}) : search.findNext(query.value,{regex:false});
+  searchStatus.textContent = match ? "Match found" : "No match found";
+  query.setAttribute("aria-invalid", String(!match));
+}
+id("find").addEventListener("submit", event => { event.preventDefault(); runSearch(); });
+query.addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); runSearch(true); }
+  if (event.key === "Escape") { event.preventDefault(); query.value = ""; query.removeAttribute("aria-invalid"); runSearch(); }
+});
+query.addEventListener("input", () => {
+  query.removeAttribute("aria-invalid");
+  search.clearDecorations(); searchStatus.textContent = "";
+});
+query.title = "Find next: Enter · Find previous: Shift+Enter · Clear: Escape";
 reconnectButton.addEventListener("click", () => {
   if (reloadForAccess) location.reload();
   else connection.manual();
