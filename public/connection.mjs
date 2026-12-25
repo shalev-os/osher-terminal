@@ -1,20 +1,22 @@
-export function resilientConnection({ connect, visible, online, now = Date.now, set = setTimeout, clear = clearTimeout, status, restored, stopped, probeAfter = 12000 }) {
+export function resilientConnection({ connect, visible, online, now = Date.now, set = setTimeout, clear = clearTimeout, status, restored, stopped, onRetry=()=>{}, probeAfter = 12000 }) {
   let socket, timer, retry = 0, generation = 0, suspendedAt = null, ended = false, policyStop = false, connecting = false, deadline;
   let ready = false, unexplainedFailures = 0;
   const delays = [350, 900, 2000, 4000, 8000, 15000, 30000];
-  const cancel = () => { clear(timer); timer = undefined; };
+  const cancel = () => { clear(timer); timer = undefined; onRetry(null); };
   const current = () => ready && socket?.readyState === 1;
   function schedule() {
     if (ended || policyStop || connecting || !visible() || !online() || timer !== undefined || current()) return;
     if (retry >= delays.length) { status("Reconnect needed", false); return; }
-    timer = set(() => { timer = undefined; open(); }, delays[retry++]);
+    const delay=delays[retry++];
+    onRetry(delay);
+    timer = set(() => { timer = undefined; onRetry(null);open(); }, delay);
   }
   function discard() {
     ++generation;
     clear(deadline);
     connecting = ready = false;
     const previous = socket; socket = undefined;
-    if (previous && previous.readyState < 2) previous.close(1000, "Resume terminal");
+    if (previous && previous.readyState < 2) {try{previous.close(1000, "Resume terminal");}catch { /* Local reference was already discarded. */ }}
   }
   function interrupted(unexplained) {
     if (unexplained && visible() && online()) unexplainedFailures++;
@@ -80,18 +82,26 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
   }
   return {
     start() { if (!online()) status("Offline", false); else open(); },
-    background() { if (suspendedAt === null) suspendedAt = now(); cancel(); },
+    background() {
+      if(suspendedAt===null)suspendedAt=now();
+      cancel();
+      // Do not keep an unfinished handshake awaiting a backgrounded browser.
+      // Established sessions remain attached until normal resume checks.
+      if(connecting&&!ready){discard();stopped();status("Paused while hidden",false);}
+    },
     foreground() {
-      const gap = suspendedAt === null ? 0 : now() - suspendedAt;
+      const resumed=suspendedAt!==null;
+      const gap = resumed ? Math.max(0,now() - suspendedAt) : 0;
       suspendedAt = null;
       if (ended || policyStop || !visible()) return;
       if (gap >= probeAfter) { discard(); stopped(); }
-      retry = 0;
+      if(resumed)retry=0;
+      if(!resumed&&timer!==undefined)return;
       if (!current()) open();
     },
     offline() { cancel(); discard(); stopped(); if (!policyStop) status("Offline", false); },
     online() { if (!ended && !policyStop) { retry = 0; open(); } },
-    manual() { if (!ended) { policyStop = false; retry = 0; unexplainedFailures = 0; discard(); stopped(); open(); } },
+    manual() { if (!ended) { policyStop = false; retry = 0; unexplainedFailures = 0; discard(); stopped(); if(!online())status("Offline",false);else open(); } },
     stop() { ended = true; cancel(); discard(); stopped(); },
     get socket() { return current() ? socket : undefined; },
   };
@@ -138,9 +148,24 @@ const mobileRows = {
   ],
 };
 const fnCodes = {"←":"\x1b[H","→":"\x1b[F","↑":"\x1b[5~","↓":"\x1b[6~","⌫":"\x1b[3~",Enter:"\x1b[2~"};
-export function terminalKeyBytes(item, mods) {
+export const quickKeyIds=Object.freeze(["escape","tab","interrupt","clear-screen","delete"]);
+const mobileQuickKeys = [
+  {...key("Esc","\x1b"),quickId:"escape"},{...key("Tab","\t"),quickId:"tab"},
+  {...key("Ctrl+C","\x03"),fixed:true,quickId:"interrupt"},
+  {...key("Ctrl+L","\x0c"),fixed:true,quickId:"clear-screen"},
+  {...key("Del","\x1b[3~"),quickId:"delete"},
+];
+export function normalizeQuickKeys(order,hidden) {
+  const safeOrder=Array.isArray(order)?[...new Set(order.slice(0,32).filter(id=>quickKeyIds.includes(id)))]:[];
+  for(const id of quickKeyIds)if(!safeOrder.includes(id))safeOrder.push(id);
+  const safeHidden=Array.isArray(hidden)?[...new Set(hidden.slice(0,32).filter(id=>quickKeyIds.includes(id)))]:[];
+  return {order:safeOrder,hidden:safeHidden};
+}
+export function terminalKeyBytes(item, mods, applicationCursor=false) {
+  if(item.fixed===true)return item.bytes;
   if (item.bytes !== undefined) {
     const param = 1 + Number(mods.shift) + 2*Number(mods.alt) + 4*Number(mods.ctrl);
+    if (param===1 && applicationCursor && /^\x1b\[[A-D]$/.test(item.bytes)) return "\x1bO"+item.bytes.at(-1);
     if (param !== 1 && /^\x1b\[[A-DHF]$/.test(item.bytes)) return "\x1b[1;" + param + item.bytes.at(-1);
     if (param !== 1 && /^\x1b\[\d+~$/.test(item.bytes)) return item.bytes.slice(0,-1) + ";" + param + "~";
     if (param !== 1 && /^\x1bO[P-S]$/.test(item.bytes)) return "\x1b[1;" + param + item.bytes.at(-1);
@@ -158,7 +183,7 @@ const keyFaces = {
   Esc:["esc","Escape"], Ctrl:["⌃","Ctrl"], Alt:["⌥","Option"],
   Command:["⌘","Command"], Fn:["fn","Fn"],
   Tab:["⇥","Tab"], Caps:["⇪","Caps Lock"], Enter:["↵","Return"], "⇧ Shift":["⇧","Shift"],
-  Space:["","Space"],
+  Space:["","Space"], "Ctrl+C":["^C","Control+C (interrupt)"], "Ctrl+L":["^L","Control+L (clear screen)"], Del:["del","Delete"],
 };
 export const backspaceRepeatIntervals = Object.freeze({slow:110, standard:72, fast:45});
 // Backspace repeats only while a primary pointer is held on a visible key.
@@ -252,6 +277,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
     for (const item of items) {
       const button = document.createElement("button");
       button.type = "button"; button.disabled = true;
+      if(item.quickId)button.dataset.quickKey=item.quickId;
       const face = keyFaces[item.label];
       const legend = document.createElement("span");
       legend.className = "key-legend";
@@ -293,6 +319,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       else if (item.label === "←") button.setAttribute("aria-label","Left");
       else if (item.label === "→") button.setAttribute("aria-label","Right");
       function press() {
+        if(button.disabled)return;
         if (item.layer === "language") { setLanguage(language === "en" ? "he" : "en",button.matches(":focus-visible")); return; }
         if (item.layer) { showLayer(item.layer, button.matches(":focus-visible")); return; }
         if (item.mod) mods[item.mod] = !mods[item.mod];
@@ -300,7 +327,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
           if (mods.fn && fnCodes[item.label]) send(fnCodes[item.label]);
           else if (mods.cmd && item.label === "c") shortcuts.copy?.();
           else if (mods.cmd && item.label === "v") shortcuts.paste?.();
-          else if (!mods.cmd) send(terminalKeyBytes(item,mods));
+          else if (!mods.cmd) send(terminalKeyBytes(item,mods,shortcuts.applicationCursor?.()===true));
           mods.shift=mods.ctrl=mods.alt=mods.fn=mods.cmd=false;
         }
         paint();
@@ -330,18 +357,53 @@ export function mountKeyboard(root, send, shortcuts={}) {
   const navigation = document.createElement("div");
   navigation.className = "mobile-navigation";
   navigation.setAttribute("role","group");
-  navigation.setAttribute("aria-label","Arrow keys");
-  mountRows([arrowKeys],navigation);
+  navigation.setAttribute("aria-label","Navigation and quick terminal keys");
+  mountRows([arrowKeys,mobileQuickKeys],navigation);
+  const quickRow=navigation.children[1];
+  quickRow.className+=" mobile-quick-row";
+  const quickButtons=new Map([...quickRow.children].map(button=>[button.dataset.quickKey,button]));
+  function setQuickKeys(order,hidden){
+    const settings=normalizeQuickKeys(order,hidden);
+    const visible=settings.order.filter(id=>!settings.hidden.includes(id));
+    quickRow.replaceChildren(...visible.map(id=>quickButtons.get(id)));
+    quickRow.hidden=visible.length===0;
+  }
   mobile.prepend(navigation);
   root.append(back,desktop,mobile);
   paint();
   document.addEventListener("visibilitychange",() => { if (document.hidden) clearTransient(); });
-  return {setLanguage,clearTransient,setReady(ready) {
+  if(typeof window!=="undefined")window.addEventListener("blur",clearTransient);
+  return {setLanguage,clearTransient,setQuickKeys,setReady(ready) {
     if (!ready) clearTransient();
     for (const [,button] of tracked) button.disabled = !ready;
   }};
 }
 
+// A workspace list is treated as an atomic snapshot. Invalid or partial data
+// must never authorize closing or switching a tab.
+export function validateWorkspaceSnapshot(payload) {
+  if (!payload || !Array.isArray(payload.tabs) || payload.tabs.length < 1 ||
+      payload.tabs.length > 64 || typeof payload.atLimit !== "boolean") throw new Error("Invalid tab list");
+  const ids = new Set(), indices = new Set();
+  let active=0;
+  for (const tab of payload.tabs) {
+    if (!tab || typeof tab.id !== "string" || !/^@[0-9]{1,10}$/.test(tab.id) ||
+        !Number.isSafeInteger(tab.index) || tab.index < 0 || typeof tab.active !== "boolean" ||
+        ids.has(tab.id) || indices.has(tab.index)) throw new Error("Invalid tab row");
+    ids.add(tab.id); indices.add(tab.index); if (tab.active) active++;
+  }
+  if (active !== 1) throw new Error("Invalid active tab");
+  return {tabs:[...payload.tabs].sort((a,b)=>a.index-b.index),atLimit:payload.atLimit};
+}
+
+export function normalizeWorkspaceLabel(value) {
+  if(typeof value!=="string")return null;
+  const label=value.trim();
+  // Plain text only, no control or concealment characters; a short local
+  // label cannot become a shell argument or persisted server identity.
+  if(label.length>48||[...label].length>24||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(label))return null;
+  return label;
+}
 export function setupWorkspaceTabs(doc = document, {
   request = fetch, Observer = MutationObserver, repeat = setInterval,
   confirmClose = prompt => window.confirm(prompt)
@@ -352,40 +414,57 @@ export function setupWorkspaceTabs(doc = document, {
   const list = strip.querySelector("[data-workspace-list]");
   const add = strip.querySelector("[data-workspace-add]");
   const status = strip.querySelector("[data-workspace-status]");
-  let polling = false, supported = true, atLimit = false;
-  let action = null, buttons = new Map();
+  let polling = false, supported = true, atLimit = false, fresh = false;
+  let epoch=0, wasReady=false, action = null, applying=false, buttons = new Map(), activeId;
+  const labels=new Map();
+  const staleNotice="Tabs need refreshing before changes.";
   const ready = () => state.dataset.ready === "true" && !doc.hidden;
   const message = text => { status.textContent = text; status.hidden = !text; };
   const controls = () => {
-    const blocked = !ready() || !!action;
+    const blocked = !ready() || !fresh || !!action;
+    strip.dataset.fresh = String(fresh && ready());
     for (const {select,close} of buttons.values()) {
       select.setAttribute("aria-disabled",String(blocked));
       close.setAttribute("aria-disabled",String(blocked || buttons.size < 2));
       close.hidden = buttons.size < 2;
     }
     add.setAttribute("aria-disabled",String(blocked || atLimit));
-    add.title = atLimit ? "Tab limit reached" : "New tab";
-    strip.setAttribute("aria-busy",String(!!action));
+    add.title = !fresh ? "Refresh tabs before creating a new one" : atLimit ? "Tab limit reached" : "New tab";
+    strip.setAttribute("aria-busy",String(!!action || polling));
   };
   async function fetchTabs(method="GET",suffix="",id) {
     const headers = method === "POST" ? {"X-Osher-Workspace":"1"} : {};
     if (id) headers["X-Osher-Window"] = id;
     return request("/workspace-tabs"+suffix,{
       method,headers,mode:"same-origin",credentials:"same-origin",cache:"no-store",
-      // Origin is required for mutations. The document's no-referrer policy
-      // can serialize a same-origin POST's Origin as null in Safari.
       referrerPolicy:method === "POST" ? "origin" : "no-referrer",
       redirect:"error",signal:typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(4500) : undefined
     });
   }
-  async function render(response) {
-    const {tabs,atLimit:limit} = await response.json();
-    if (!Array.isArray(tabs)) throw new Error("Invalid tab list");
+  function moveFocus(event,tabId) {
+    const ids=[...buttons.keys()], position=ids.indexOf(tabId);
+    const target=event.key==="Home" ? 0 : event.key==="End" ? ids.length-1 :
+      event.key==="ArrowLeft" ? Math.max(0,position-1) :
+      event.key==="ArrowRight" ? Math.min(ids.length-1,position+1) : -1;
+    if(target<0)return;
+    event.preventDefault();
+    buttons.get(ids[target])?.select.focus({preventScroll:false});
+  }
+  function paintLabel(entry,tabId,index){
+    entry.index=index;
+    const generic="Tab "+(index+1),label=labels.get(tabId)||"";
+    entry.select.textContent=label||generic;
+    entry.select.setAttribute("aria-label",label?generic+": "+label:generic);
+    entry.close.setAttribute("aria-label","Close "+entry.select.textContent);
+    entry.close.title="Close "+entry.select.textContent;
+  }
+  async function render(response, expectedEpoch) {
+    const {tabs,atLimit:limit} = validateWorkspaceSnapshot(await response.json());
+    if (!ready() || epoch !== expectedEpoch) return false;
     const focused = doc.activeElement;
     const focusId = focused?.dataset?.workspaceId;
     const next = new Map();
     for (const tab of tabs) {
-      if (!/^@[0-9]{1,10}$/.test(tab.id) || !Number.isSafeInteger(tab.index) || tab.index < 0) continue;
       let entry = buttons.get(tab.id);
       if (!entry) {
         const row = doc.createElement("span");
@@ -398,8 +477,9 @@ export function setupWorkspaceTabs(doc = document, {
         close.dataset.workspaceClose = "";
         close.textContent = "×";
         select.addEventListener("click",()=>choose("/select",tabId));
+        select.addEventListener("keydown",event=>moveFocus(event,tabId));
         close.addEventListener("click",()=>{
-          if (!supported || action || !ready() || buttons.size < 2) return;
+          if (!supported || action || !fresh || !ready() || buttons.size < 2) return;
           if (confirmClose("Close "+select.textContent+"? Any jobs running in this tab will be terminated.")) {
             choose("/close",tabId);
           }
@@ -407,77 +487,209 @@ export function setupWorkspaceTabs(doc = document, {
         row.replaceChildren(select,close);
         entry = {row,select,close};
       }
-      entry.select.textContent = "Tab " + (tab.index + 1);
-      entry.close.setAttribute("aria-label","Close "+entry.select.textContent);
-      entry.close.title = "Close "+entry.select.textContent;
-      entry.select.setAttribute("aria-pressed",String(tab.active===true));
+      paintLabel(entry,tab.id,tab.index);
+      entry.select.setAttribute("aria-pressed",String(tab.active));
+      entry.select.setAttribute("aria-current",tab.active ? "true" : "false");
       next.set(tab.id,entry);
     }
+    const nextActive=tabs.find(tab=>tab.active).id;
     if (Array.from(buttons.keys()).join(",") !== Array.from(next.keys()).join(",")) {
       list.replaceChildren(...Array.from(next.values(), entry=>entry.row));
       if (focusId) {
         const match = next.get(focusId);
-        const fallback = next.get(tabs.find(tab=>tab.active)?.id)?.select || add;
+        const fallback = next.get(nextActive)?.select || add;
         const restore = match ? (focused===match.close && next.size>1 ? match.close : match.select) : fallback;
         restore.focus({preventScroll:true});
       }
     }
+    if (activeId!==nextActive) next.get(nextActive)?.select.scrollIntoView?.({block:"nearest",inline:"nearest"});
+    activeId=nextActive;
+    for(const id of labels.keys())if(!next.has(id))labels.delete(id);
     buttons = next;
-    atLimit = limit===true;
+    atLimit = limit;
     strip.hidden = false;
+    fresh=true;
+    if(status.textContent===staleNotice)message("");
     controls();
+    return true;
   }
   function choose(suffix,id) {
-    if (!supported || action || !ready()) return;
+    if (!supported || action || !fresh || !ready()) return;
     if (suffix==="/new" && atLimit) { message("Tab limit reached."); return; }
+    if (suffix==="/select" && (!buttons.has(id) || id===activeId)) return;
     if (suffix==="/close" && (!buttons.has(id) || buttons.size < 2)) return;
-    action = {suffix,id};
+    action = {suffix,id,epoch};
     message("");
     controls();
-    // Let a periodic GET finish before sending a write. Never drop the click
-    // merely because a read is in flight, or race the backend's busy guard.
     if (!polling) void apply();
   }
   async function apply() {
-    const {suffix,id} = action;
-    const generic = suffix==="/new" ? "Could not open tab. Try again." :
-      suffix==="/close" ? "Could not close tab. Try again." : "Could not switch tab. Try again.";
+    const pending=action;
+    if(!pending)return;
+    const {suffix,id,epoch:expected}=pending;
+    let refresh=false;
+    applying=true;
+    const generic = suffix==="/new" ? "New tab" : suffix==="/close" ? "Close tab" : "Switch tab";
+    const uncertain = generic + ": result uncertain. Refreshing tabs; check before retrying.";
     try {
-      if (!ready() || !supported) throw new Error(generic);
+      if (!ready() || !supported || !fresh || epoch!==expected) { message(staleNotice);return; }
+      // A GET may have changed state since the user's tap. Re-check before
+      // sending, especially for a close or a concurrent new-tab request.
+      if ((suffix==="/new" && atLimit) ||
+          (suffix==="/close" && (!buttons.has(id) || buttons.size<2)) ||
+          (suffix==="/select" && (!buttons.has(id) || id===activeId))) {
+        message("Tabs changed. Check the current selection before retrying.");return;
+      }
       const response = await fetchTabs("POST",suffix,id);
+      if(!ready()||epoch!==expected){fresh=false;refresh=true;message(uncertain);return;}
       if (!response.ok) {
         if (response.status===409 && suffix==="/new") { atLimit=true; message("Tab limit reached."); }
         else if (response.status===409 && suffix==="/close") {
           const {error} = await response.json();
           message(error==="last" ? "The last tab cannot be closed." : "This tab could not be safely closed.");
+          fresh=false;refresh=true;
         }
         else if (response.status===429) message("Terminal is busy. Try again.");
-        else if (response.status===401 || response.status===403) message("Access denied. Reconnect and try again.");
-        else message(generic);
+        else if (response.status===401 || response.status===403) {
+          fresh=false;message("Access denied. Reconnect and try again.");
+        }
+        else {fresh=false;refresh=true;message(uncertain);}
         return;
       }
-      await render(response);
-    } catch { message(generic); }
-    finally { action=null; controls(); }
-  }
-  async function poll() {
-    if (!supported || polling || action || !ready()) return;
-    polling=true;
-    try {
-      const response = await fetchTabs();
-      if (response.status===404) { supported=false; strip.hidden=true; return; }
-      if (response.ok) await render(response);
-    } catch { /* Keep the last known tabs and any action error. */ }
+      if(!await render(response,expected)){fresh=false;refresh=true;message(uncertain);}
+    } catch { fresh=false;refresh=true;message(uncertain); }
     finally {
-      polling=false;
-      if (action) void apply();
+      applying=false;
+      if(action===pending)action=null;
+      controls();
+      if(refresh&&ready())void poll();
     }
   }
-  const observe = () => { controls(); if (ready()) void poll(); };
+  async function poll() {
+    if (!supported || polling || applying || !ready()) return;
+    polling=true;
+    const expected=epoch;
+    controls();
+    try {
+      const response = await fetchTabs();
+      if(!ready()||epoch!==expected)return;
+      if (response.status===404) { supported=false;fresh=false;strip.hidden=true;return; }
+      if (!response.ok) throw new Error("Tab lookup failed");
+      await render(response,expected);
+    } catch {
+      // Do not present a failed refresh as verified state.
+      if(epoch===expected){fresh=false;if(!status.textContent)message(staleNotice);}
+    }
+    finally {
+      polling=false;
+      controls();
+      if (action && !applying) {
+        if(fresh&&ready()&&action.epoch===epoch)void apply();
+        else {action=null;message(staleNotice);controls();}
+      }
+      else if(ready()&&epoch!==expected)void poll();
+    }
+  }
+  const observe = () => {
+    const next=ready();
+    if(next!==wasReady){
+      ++epoch;wasReady=next;fresh=false;
+      labels.clear();
+      for(const [id,entry] of buttons)paintLabel(entry,id,entry.index);
+      if(!next&&!applying&&action){action=null;message(staleNotice);}
+      if(!next&&!strip.hidden&&!status.textContent)message(staleNotice);
+    }
+    controls();if(next)void poll();
+  };
   add.addEventListener("click",()=>choose("/new"));
   new Observer(observe).observe(state,{attributes:true,attributeFilter:["data-ready"]});
   doc.addEventListener("visibilitychange",observe);
   repeat(poll,5000);
   observe();
+  return {
+    labelSnapshot(){
+      return ready()&&fresh&&!action&&buttons.has(activeId)?{id:activeId,epoch,label:labels.get(activeId)||""}:null;
+    },
+    setActiveLabel(expected,value){
+      const clean=normalizeWorkspaceLabel(value);
+      if(clean===null||!expected||expected.epoch!==epoch||!ready()||!fresh||action||activeId!==expected.id||!buttons.has(activeId))return false;
+      if(clean)labels.set(activeId,clean);else labels.delete(activeId);
+      const entry=buttons.get(activeId);paintLabel(entry,activeId,entry.index);
+      return true;
+    }
+  };
 }
-if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") setupWorkspaceTabs();
+export const workspaceTabs = typeof document !== "undefined" && typeof MutationObserver !== "undefined" ? setupWorkspaceTabs() : null;
+
+export function createConnectionDiagnostics(now=Date.now) {
+  let phase="Not connected",ready=false,attempts=0,interruptions=0,connectedAt=null,lastTransition=now();
+  return {
+    record(text,nextReady) {
+      if(text===phase && nextReady===ready)return;
+      const at=now();
+      if(text==="Connecting…")attempts++;
+      if(nextReady&&!ready)connectedAt=at;
+      if(!nextReady&&ready){interruptions++;connectedAt=null;}
+      phase=text;ready=nextReady;lastTransition=at;
+    },
+    snapshot() {
+      const at=now();
+      return {phase,ready,attempts,interruptions,connectedSeconds:ready&&connectedAt!==null?Math.max(0,Math.floor((at-connectedAt)/1000)):null,
+        transition: new Date(lastTransition).toISOString(),captured:new Date(at).toISOString()};
+    }
+  };
+}
+export function safeDiagnosticsText(snapshot,{online,rows,columns,theme,tabsFresh}) {
+  return [
+    "Osher Terminal | local diagnostics",
+    "Captured (UTC): "+snapshot.captured,
+    "Browser network: "+(online?"Online":"Offline"),
+    "Terminal: "+snapshot.phase,
+    "Connection attempts this page: "+snapshot.attempts,
+    "Interruptions this page: "+snapshot.interruptions,
+    "Connected seconds: "+(snapshot.connectedSeconds??"Not connected"),
+    "Last state change (UTC): "+snapshot.transition,
+    "Geometry: "+columns+" × "+rows,
+    "Theme: "+theme,
+    "Workspace list: "+(tabsFresh?"Verified on this connection":"Not verified"),
+  ].join("\n");
+}
+
+// Keep at most one xterm write in flight. On overload, close the current
+// transport rather than dropping a prefix/suffix within a terminal stream.
+// Queued bytes exist only in this page's memory and are never logged.
+export function createOrderedRenderer({write,reset,overflow,maxBytes=4*1024*1024,maxFrames=256}) {
+  let queue=[],queuedBytes=0,inFlight=0,writing=false,needsReset=true,failed=false;
+  function clearPending(){queue=[];queuedBytes=0;needsReset=true;}
+  function fail(){
+    if(failed)return;
+    failed=true;clearPending();overflow();
+  }
+  function drain(){
+    if(writing||failed||!queue.length)return;
+    const frame=queue.shift();
+    queuedBytes-=frame.byteLength;
+    writing=true;inFlight=frame.byteLength;
+    let completed=false;
+    const done=()=>{
+      if(completed)return;completed=true;writing=false;inFlight=0;queueMicrotask(drain);
+    };
+    try {
+      if(needsReset){needsReset=false;reset();}
+      write(frame,done);
+    } catch {
+      if(!completed){completed=true;writing=false;inFlight=0;}
+      fail();
+    }
+  }
+  return {
+    start(){clearPending();failed=false;},
+    stop(){clearPending();failed=false;},
+    enqueue(frame){
+      if(failed||!(frame instanceof Uint8Array)||!frame.byteLength)return false;
+      if(queue.length>=maxFrames||queuedBytes+inFlight+frame.byteLength>maxBytes){fail();return false;}
+      queue.push(frame);queuedBytes+=frame.byteLength;drain();return true;
+    },
+    get stats(){return {queuedFrames:queue.length,pendingBytes:queuedBytes+inFlight,writing,failed};},
+  };
+}
