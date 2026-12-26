@@ -310,7 +310,7 @@ main {
 #settings-dialog input[type="range"]{grid-column:1/-1;min-height:32px}
 #settings-dialog input[type="checkbox"]{width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--accent)}
 #settings-dialog small{color:var(--muted)}
-#settings-dialog .settings-actions{display:flex;justify-content:space-between;gap:.4rem;margin-top:.25rem}
+#settings-dialog .settings-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem;margin-top:.25rem}
 #settings-dialog :is(button,select){background:var(--glass-fill);box-shadow:var(--glass-depth)}
 #settings-dialog output{font-variant-numeric:tabular-nums}
 
@@ -768,8 +768,8 @@ main {
   background:var(--panel);color:var(--ink);min-height:36px;
   box-shadow:0 2px 10px #0003;font-size:.72rem;border-color:var(--control);
 }
-.operator-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}
-.operator-grid button {white-space:normal;min-height:44px}
+.operator-grid {display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
+.operator-grid button {flex:0 0 auto;white-space:normal;min-height:44px;min-width:44px;max-width:100%}
 #diagnostics-value {width:100%;max-width:100%;resize:vertical;min-height:6rem;font: .72rem ui-monospace,monospace;color:var(--ink);background:var(--panel);padding:.4rem;border:1px solid var(--control);border-radius:.5rem}
 #workspace-tabs[data-fresh="false"] .workspace-tab {opacity:.7}
 @media(pointer:coarse) {
@@ -807,7 +807,7 @@ main {
   padding:.5rem 0 max(.25rem,env(safe-area-inset-bottom,0px));
   border-block-start:1px solid var(--line);background:var(--panel);
 }
-#settings-dialog .settings-actions button {min-height:44px}
+#settings-dialog .settings-actions button {flex:0 0 auto;white-space:normal;min-height:44px;min-width:44px;max-width:100%}
 @media(forced-colors:active) {
   #settings-dialog .settings-actions {background:Canvas;border-color:CanvasText}
 }
