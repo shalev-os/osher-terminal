@@ -407,7 +407,7 @@ try{
   // Audit every rendered button and details toggle, across real Chrome viewport/theme combinations.
   // Local mock only, no shell commands, no production endpoint, no clipboard export.
   const inspected=new Map(), issues=new Map(), counts=[];
-  const inspectExpression="(function(){\n const modal=document.querySelector(\"dialog[open]\");\n const root=modal||document;\n const candidates=[...root.querySelectorAll(\"button,summary,[role=button]\")].filter(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!==\"hidden\"&&!el.closest(\"[hidden]\")});\n return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,theme:document.documentElement.dataset.theme,controls:candidates.map(el=>{\n const label=(el.getAttribute(\"aria-label\")||el.textContent.trim()||el.getAttribute(\"title\")||\"\").replace(/\\s+/g,\" \");\n const kind=el.closest(\"#keys\")?\"keyboard\":el.closest(\"#workspace-tabs\")?\"workspace\":el.closest(\".tools\")?\"toolbar\":el.closest(\"dialog\")?\"dialog\":el.closest(\"#search-panel\")?\"search\":\"general\";\n const r=el.getBoundingClientRect(),style=getComputedStyle(el);\n const was=document.activeElement;\n let focus=null;\n if(!el.disabled&&el.getAttribute(\"aria-disabled\")!==\"true\"){\n   el.focus({preventScroll:true});const s=getComputedStyle(el);\n   focus={active:document.activeElement===el,outline:s.outlineStyle,visible:el.matches(\":focus-visible\")};\n   if(was&&was!==el)was.focus({preventScroll:true});\n }\n const scroller=el.closest(\"[data-workspace-list],.utilities,#keys\");\n const legend=el.querySelector(\".key-legend\");\n return {label,id:el.id||null,kind,width:Math.round(r.width*10)/10,height:Math.round(r.height*10)/10,disabled:el.disabled||el.getAttribute(\"aria-disabled\")===\"true\",outsideH:!scroller&&(r.left<-.5||r.right>innerWidth+.5),overText:el.scrollWidth>el.clientWidth+2,overLegend:!!legend&&legend.scrollWidth>legend.clientWidth+2,color:style.color,background:style.backgroundColor,focus};\n })};\n})()";
+  const inspectExpression="(function(){\n const modal=document.querySelector(\"dialog[open]\");\n const root=modal||document;\n const candidates=[...root.querySelectorAll(\"button,summary,[role=button]\")].filter(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el),closed=el.closest(\"details:not([open])\");return (!closed||el===closed.querySelector(\":scope > summary\"))&&r.width>0&&r.height>0&&s.visibility!==\"hidden\"&&!el.closest(\"[hidden]\")});\n return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,theme:document.documentElement.dataset.theme,controls:candidates.map(el=>{\n const label=(el.getAttribute(\"aria-label\")||el.textContent.trim()||el.getAttribute(\"title\")||\"\").replace(/\\s+/g,\" \");\n const kind=el.closest(\"#keys\")?\"keyboard\":el.closest(\"#workspace-tabs\")?\"workspace\":el.closest(\".tools\")?\"toolbar\":el.closest(\"dialog\")?\"dialog\":el.closest(\"#search-panel\")?\"search\":\"general\";\n const r=el.getBoundingClientRect(),style=getComputedStyle(el);\n const was=document.activeElement;\n let focus=null;\n if(!el.disabled&&el.getAttribute(\"aria-disabled\")!==\"true\"){\n   el.focus({preventScroll:true});const s=getComputedStyle(el);\n   focus={active:document.activeElement===el,outline:s.outlineStyle,visible:el.matches(\":focus-visible\")};\n   if(was&&was!==el)was.focus({preventScroll:true});\n }\n const scroller=el.closest(\"[data-workspace-list],.utilities,#keys\");\n const legend=el.querySelector(\".key-legend\");\n return {label,id:el.id||null,kind,quick:el.matches(\"[data-quick-key],.console-back\"),globe:el.matches(\".language-key\")?getComputedStyle(el.querySelector(\"svg\")).stroke:null,width:Math.round(r.width*10)/10,height:Math.round(r.height*10)/10,disabled:el.disabled||el.getAttribute(\"aria-disabled\")===\"true\",outsideH:!scroller&&(r.left<-.5||r.right>innerWidth+.5),overText:el.scrollWidth>el.clientWidth+2,overLegend:!!legend&&legend.scrollWidth>legend.clientWidth+2,color:style.color,background:style.backgroundColor,focus};\n })};\n})()";
   const snapshot=async (state,width,theme,mobile)=>{
     const row=await run(inspectExpression);
     assert.equal(row.width,width);
@@ -418,9 +418,10 @@ try{
       const key=btn.kind+":"+(btn.id||btn.label);
       inspected.set(key,btn.kind);
       function issue(type){const k=type+" "+key;const item=issues.get(k)||{count:0,examples:[]};item.count++;if(item.examples.length<3)item.examples.push([width,theme,state,btn.width,btn.height]);issues.set(k,item);}
-      if(btn.kind==="keyboard"){local.keyboard++;if(mobile&&(btn.width<44||btn.height<44))local.smallKeys++;}
+      if(btn.kind==="keyboard"){local.keyboard++;if(mobile&&(btn.width<44||btn.height<44)){local.smallKeys++;if(btn.quick){local.small++;issue("small quick key");}}}
       else if(mobile&&(btn.width<44||btn.height<44)){local.small++;issue("small");}
       if(!btn.label){local.names++;issue("unnamed");}
+      if(btn.globe!==null&&btn.globe!==btn.color)issue("language icon color mismatch");
       if(btn.outsideH||btn.overText||btn.overLegend){local.overflow++;issue("overflow");}
       if(btn.focus&&!btn.focus.active){local.focus++;issue("not-focusable");}
       if(btn.focus?.visible&&btn.focus.outline==="none"){local.focusNoOutline++;issue("no-visible-focus-outline");}
@@ -440,6 +441,11 @@ try{
       await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       await call("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       await snapshot("toolbar",width,theme,mobile);
+      // The scroll-latest controls are separately behavior-tested; expose only
+      // their synthetic layout state here without generating any terminal input.
+      await run("(()=>{const b=document.getElementById('scroll-latest');b.hidden=false;b.textContent='Latest (50)';b.setAttribute('aria-label','Jump to latest output, 50 lines below')})()");
+      await snapshot("scroll-latest-layout",width,theme,mobile);
+      await run("document.getElementById('scroll-latest').hidden=true");
       await run("document.querySelector('#settings-button').click()");
       await waitForDrawer();
       await snapshot("settings-collapsed",width,theme,mobile);
@@ -482,6 +488,7 @@ try{
   console.log("BUTTON_AUDIT_TOTAL",JSON.stringify({states:counts.length,distinct:inspected.size,byKind:Object.fromEntries([...new Set(inspected.values())].map(k=>[k,[...inspected.values()].filter(v=>v===k).length])),...sum}));
   console.log("BUTTON_AUDIT_COUNTS",JSON.stringify(counts));
   console.log("BUTTON_AUDIT_ISSUES",JSON.stringify([...issues.entries()]));
+  assert.equal(issues.size,0,"Non-character control audit must have no reported defects");
 
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
