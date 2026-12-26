@@ -432,6 +432,9 @@ try{
     await call("Emulation.setDeviceMetricsOverride",{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:mobile?2:1,mobile});
     await call("Emulation.setTouchEmulationEnabled",{enabled:mobile,maxTouchPoints:1});
     for(const theme of ["light","dark"]){
+      // Reset transient search selection before measuring each view.
+      await call("Page.reload");
+      await eventually(()=>run("document.querySelector('#state')?.textContent==='Live' && document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"fresh mock page");
       await choose(theme);
       // Use keyboard focus for visual outline testing.
       await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
@@ -472,7 +475,7 @@ try{
       await run("document.getElementById('paste-cancel').click()");
       await run("(()=>{const q=document.getElementById('query');q.value='Mock session';q.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('find').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));})()");
       await snapshot("search",width,theme,mobile);
-      await run("document.getElementById('search-hide').click()");
+      await run("document.getElementById('search-clear').click()");
     }
   }
   const sum=counts.reduce((a,c)=>{for(const k of ["total","keyboard","smallKeys","small","names","overflow","focus","focusNoOutline"])a[k]=(a[k]||0)+c[k];return a},{});
