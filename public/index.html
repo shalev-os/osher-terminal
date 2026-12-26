@@ -619,7 +619,7 @@ main {
   #keys .mobile-keys .key-row .language-key .key-legend{font-size:19px}
 }
 
-#keys .key-row .language-key .key-legend svg{display:block;width:20px;height:20px;fill:none;stroke:#000;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#keys .key-row .language-key .key-legend svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 /* The toolbar has its own light glass finish; keycaps keep their existing material. */
 .tools button,
@@ -1099,6 +1099,13 @@ main {
 #settings-dialog .settings-actions button {min-height:44px}
 @media(forced-colors:active) {
   #settings-dialog .settings-actions {background:Canvas;border-color:CanvasText}
+}
+
+/* Preserve compact desktop controls while giving touch toolbar actions full targets. */
+@media (pointer:coarse) {
+  .terminal-window > .tools {--tool-size:44px}
+  #keys .mobile-navigation .key-row.mobile-quick-row button {min-height:44px}
+  #keys[data-layer="console"] .console-back {min-height:44px;min-width:44px}
 }
 </style><style>
   .terminal-window:has(#workspace-tabs:not([hidden])){--workspace-track-height:30px;--workspace-pill-height:24px;grid-template-rows:var(--workspace-track-height) auto minmax(0,1fr)}

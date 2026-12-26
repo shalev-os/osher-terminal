@@ -403,6 +403,93 @@ try{
   assert.equal(await run("document.getElementById('search-panel').hidden"),true);
   assert.equal(await run("document.activeElement.id"),"query");
   console.log("Operator tools UI: diagnostic allowlist, accessibility preferences, quick keys, native paste and advanced search passed.");
+
+  // Audit every rendered button and details toggle, across real Chrome viewport/theme combinations.
+  // Local mock only, no shell commands, no production endpoint, no clipboard export.
+  const inspected=new Map(), issues=new Map(), counts=[];
+  const inspectExpression="(function(){\n const modal=document.querySelector(\"dialog[open]\");\n const root=modal||document;\n const candidates=[...root.querySelectorAll(\"button,summary,[role=button]\")].filter(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el),closed=el.closest(\"details:not([open])\");return (!closed||el===closed.querySelector(\":scope > summary\"))&&r.width>0&&r.height>0&&s.visibility!==\"hidden\"&&!el.closest(\"[hidden]\")});\n return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,theme:document.documentElement.dataset.theme,controls:candidates.map(el=>{\n const label=(el.getAttribute(\"aria-label\")||el.textContent.trim()||el.getAttribute(\"title\")||\"\").replace(/\\s+/g,\" \");\n const kind=el.closest(\"#keys\")?\"keyboard\":el.closest(\"#workspace-tabs\")?\"workspace\":el.closest(\".tools\")?\"toolbar\":el.closest(\"dialog\")?\"dialog\":el.closest(\"#search-panel\")?\"search\":\"general\";\n const r=el.getBoundingClientRect(),style=getComputedStyle(el);\n const was=document.activeElement;\n let focus=null;\n if(!el.disabled&&el.getAttribute(\"aria-disabled\")!==\"true\"){\n   el.focus({preventScroll:true});const s=getComputedStyle(el);\n   focus={active:document.activeElement===el,outline:s.outlineStyle,visible:el.matches(\":focus-visible\")};\n   if(was&&was!==el)was.focus({preventScroll:true});\n }\n const scroller=el.closest(\"[data-workspace-list],.utilities,#keys\");\n const legend=el.querySelector(\".key-legend\");\n return {label,id:el.id||null,kind,quick:el.matches(\"[data-quick-key],.console-back\"),globe:el.matches(\".language-key\")?getComputedStyle(el.querySelector(\"svg\")).stroke:null,width:Math.round(r.width*10)/10,height:Math.round(r.height*10)/10,disabled:el.disabled||el.getAttribute(\"aria-disabled\")===\"true\",outsideH:!scroller&&(r.left<-.5||r.right>innerWidth+.5),overText:el.scrollWidth>el.clientWidth+2,overLegend:!!legend&&legend.scrollWidth>legend.clientWidth+2,color:style.color,background:style.backgroundColor,focus};\n })};\n})()";
+  const snapshot=async (state,width,theme,mobile)=>{
+    const row=await run(inspectExpression);
+    assert.equal(row.width,width);
+    assert.equal(row.theme,theme);
+    assert(row.documentWidth<=width+1,"Unexpected root horizontal overflow in "+state);
+    const local={total:row.controls.length,keyboard:0,smallKeys:0,small:0,names:0,overflow:0,focus:0,focusNoOutline:0};
+    for(const btn of row.controls){
+      const key=btn.kind+":"+(btn.id||btn.label);
+      inspected.set(key,btn.kind);
+      function issue(type){const k=type+" "+key;const item=issues.get(k)||{count:0,examples:[]};item.count++;if(item.examples.length<3)item.examples.push([width,theme,state,btn.width,btn.height]);issues.set(k,item);}
+      if(btn.kind==="keyboard"){local.keyboard++;if(mobile&&(btn.width<44||btn.height<44)){local.smallKeys++;if(btn.quick){local.small++;issue("small quick key");}}}
+      else if(mobile&&(btn.width<44||btn.height<44)){local.small++;issue("small");}
+      if(!btn.label){local.names++;issue("unnamed");}
+      if(btn.globe!==null&&btn.globe!==btn.color)issue("language icon color mismatch");
+      if(btn.outsideH||btn.overText||btn.overLegend){local.overflow++;issue("overflow");}
+      if(btn.focus&&!btn.focus.active){local.focus++;issue("not-focusable");}
+      if(btn.focus?.visible&&btn.focus.outline==="none"){local.focusNoOutline++;issue("no-visible-focus-outline");}
+    }
+    counts.push({width,theme,state,...local});
+  };
+  // Explicit user preferences, both themes including System default (already tested above).
+  for(const [width,height,mobile] of [[320,660,true],[390,844,true],[844,390,true],[1280,900,false]]){
+    await call("Emulation.setDeviceMetricsOverride",{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:mobile?2:1,mobile});
+    await call("Emulation.setTouchEmulationEnabled",{enabled:mobile,maxTouchPoints:1});
+    for(const theme of ["light","dark"]){
+      // Reset transient search selection before measuring each view.
+      await call("Page.reload");
+      await eventually(()=>run("document.querySelector('#state')?.textContent==='Live' && document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"fresh mock page");
+      await choose(theme);
+      // Use keyboard focus for visual outline testing.
+      await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+      await call("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+      await snapshot("toolbar",width,theme,mobile);
+      // The scroll-latest controls are separately behavior-tested; expose only
+      // their synthetic layout state here without generating any terminal input.
+      await run("(()=>{const b=document.getElementById('scroll-latest');b.hidden=false;b.textContent='Latest (50)';b.setAttribute('aria-label','Jump to latest output, 50 lines below')})()");
+      await snapshot("scroll-latest-layout",width,theme,mobile);
+      await run("document.getElementById('scroll-latest').hidden=true");
+      await run("document.querySelector('#settings-button').click()");
+      await waitForDrawer();
+      await snapshot("settings-collapsed",width,theme,mobile);
+      for(let section=1;section<=5;section++){
+        await run("document.querySelector('#settings-dialog details:nth-of-type("+section+") summary').click()");
+        await snapshot("settings-"+section,width,theme,mobile);
+      }
+      await run("document.querySelector('#settings-close').click()");
+      await drawerClosed();
+      await run("document.querySelector('#keyboard-toggle').click()");
+      assert.equal(await run("!document.getElementById('keys').hidden"),true);
+      await snapshot("keyboard-letters",width,theme,mobile);
+      if(mobile){
+        await run("document.querySelector('#keys .mobile-letters .language-key').click()");
+        await snapshot("keyboard-hebrew",width,theme,mobile);
+        await run("document.querySelector('#keys .mobile-hebrew .language-key').click()");
+        // Test secondary layers by switching the local UI state, never clicking terminal-input keys.
+        await run("document.getElementById('keys').dataset.layer='numbers'");
+        await snapshot("keyboard-numbers",width,theme,mobile);
+        await run("document.getElementById('keys').dataset.layer='console'");
+        await snapshot("keyboard-console",width,theme,mobile);
+        await run("document.querySelector('#keys .console-back').click()");
+      }
+      await run("document.querySelector('#keyboard-toggle').click()");
+      await run("document.querySelector('#copy-button').click()");
+      await eventually(()=>run("document.getElementById('copy-dialog').open"),"copy audit dialog");
+      await snapshot("copy",width,theme,mobile);
+      await run("document.getElementById('copy-value').value='Synthetic API_KEY=demo';document.getElementById('copy-value').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('copy-value').setSelectionRange(0,0);document.getElementById('copy-redact').click()");
+      await snapshot("copy-redaction",width,theme,mobile);
+      await run("document.getElementById('copy-close').click()");
+      await run("(()=>{const ev=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(ev,'clipboardData',{value:{getData:()=> 'synthetic fixture'}});document.getElementById('screen').dispatchEvent(ev)})()");
+      await snapshot("paste",width,theme,mobile);
+      await run("document.getElementById('paste-cancel').click()");
+      await run("(()=>{const q=document.getElementById('query');q.value='Mock session';q.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('find').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));})()");
+      await snapshot("search",width,theme,mobile);
+      await run("document.getElementById('search-clear').click()");
+    }
+  }
+  const sum=counts.reduce((a,c)=>{for(const k of ["total","keyboard","smallKeys","small","names","overflow","focus","focusNoOutline"])a[k]=(a[k]||0)+c[k];return a},{});
+  console.log("BUTTON_AUDIT_TOTAL",JSON.stringify({states:counts.length,distinct:inspected.size,byKind:Object.fromEntries([...new Set(inspected.values())].map(k=>[k,[...inspected.values()].filter(v=>v===k).length])),...sum}));
+  console.log("BUTTON_AUDIT_COUNTS",JSON.stringify(counts));
+  console.log("BUTTON_AUDIT_ISSUES",JSON.stringify([...issues.entries()]));
+  assert.equal(issues.size,0,"Non-character control audit must have no reported defects");
+
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
     "close/add",layout.close.width+"×"+layout.close.height,layout.add.width+"×"+layout.add.height,
