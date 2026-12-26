@@ -408,6 +408,8 @@ try{
   // Local mock only, no shell commands, no production endpoint, no clipboard export.
   const inspected=new Map(), issues=new Map(), counts=[];
   const inspectExpression="(function(){\n const modal=document.querySelector(\"dialog[open]\");\n const root=modal||document;\n const candidates=[...root.querySelectorAll(\"button,summary,[role=button]\")].filter(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el),closed=el.closest(\"details:not([open])\");return (!closed||el===closed.querySelector(\":scope > summary\"))&&r.width>0&&r.height>0&&s.visibility!==\"hidden\"&&!el.closest(\"[hidden]\")});\n return {width:innerWidth,documentWidth:document.documentElement.scrollWidth,theme:document.documentElement.dataset.theme,controls:candidates.map(el=>{\n const label=(el.getAttribute(\"aria-label\")||el.textContent.trim()||el.getAttribute(\"title\")||\"\").replace(/\\s+/g,\" \");\n const kind=el.closest(\"#keys\")?\"keyboard\":el.closest(\"#workspace-tabs\")?\"workspace\":el.closest(\".tools\")?\"toolbar\":el.closest(\"dialog\")?\"dialog\":el.closest(\"#search-panel\")?\"search\":\"general\";\n const r=el.getBoundingClientRect(),style=getComputedStyle(el);\n const was=document.activeElement;\n let focus=null;\n if(!el.disabled&&el.getAttribute(\"aria-disabled\")!==\"true\"){\n   el.focus({preventScroll:true});const s=getComputedStyle(el);\n   focus={active:document.activeElement===el,outline:s.outlineStyle,visible:el.matches(\":focus-visible\")};\n   if(was&&was!==el)was.focus({preventScroll:true});\n }\n const scroller=el.closest(\"[data-workspace-list],.utilities,#keys\");\n const legend=el.querySelector(\".key-legend\");\n return {label,id:el.id||null,kind,quick:el.matches(\"[data-quick-key],.console-back\"),globe:el.matches(\".language-key\")?getComputedStyle(el.querySelector(\"svg\")).stroke:null,width:Math.round(r.width*10)/10,height:Math.round(r.height*10)/10,disabled:el.disabled||el.getAttribute(\"aria-disabled\")===\"true\",outsideH:!scroller&&(r.left<-.5||r.right>innerWidth+.5),overText:el.scrollWidth>el.clientWidth+2,overLegend:!!legend&&legend.scrollWidth>legend.clientWidth+2,color:style.color,background:style.backgroundColor,focus};\n })};\n})()";
+  const groupMeasurements=[];
+  const groupExpression="(function(){\n const drawer=document.querySelector(\"#settings-dialog\");\n if(!drawer?.open)return [];\n const visible=el=>{const r=el.getBoundingClientRect(),hidden=el.closest(\"details:not([open])\");return !hidden&&r.width>0&&r.height>0};\n const groups=[...drawer.querySelectorAll(\".operator-grid,.settings-actions\")].filter(visible);\n function measure(group){\n  const gr=group.getBoundingClientRect(),style=getComputedStyle(group),gap=parseFloat(style.columnGap)||0;\n  const controls=[...group.querySelectorAll(\":scope > button\")].filter(visible).map(b=>{\n   const r=b.getBoundingClientRect(),bs=getComputedStyle(b),range=document.createRange();\n   range.selectNodeContents(b);\n   const textwidth=range.getBoundingClientRect().width;\n   const intrinsic=Math.max(44,textwidth+parseFloat(bs.paddingLeft)+parseFloat(bs.paddingRight)+parseFloat(bs.borderLeftWidth)+parseFloat(bs.borderRightWidth));\n   return {id:b.id||b.textContent.trim(),x:r.left,y:r.top,w:r.width,h:r.height,intrinsic};\n  });\n  const rows=[];\n  for(const b of controls){let row=rows.find(x=>Math.abs(x.y-b.y)<2);if(!row){row={y:b.y,items:[]};rows.push(row)}row.items.push(b)}\n  const spaces=rows.flatMap(row=>row.items.slice(1).map((b,i)=>b.x-row.items[i].x-row.items[i].w));\n  const round=n=>Math.round(n*10)/10;\n  return {group:group.matches(\".settings-actions\")?\"footer\":controls[0]?.id,width:round(gr.width),gap:round(gap),rows:rows.length,span:round(controls.reduce((sum,b)=>sum+b.w,0)),maxExtra:round(Math.max(0,...controls.map(b=>b.w-b.intrinsic))),maxGap:round(Math.max(0,...spaces)),fitsOne:controls.reduce((sum,b)=>sum+b.intrinsic,0)+(controls.length-1)*gap<=gr.width+1,controls:controls.map(b=>({id:b.id,w:round(b.w),h:round(b.h),intrinsic:round(b.intrinsic)}))};\n }\n const after=groups.map(measure);\n // Revert only these layout rules in the mock fixture to establish the exact previous geometry.\n const previous=document.createElement(\"style\");previous.textContent=\"#settings-dialog .operator-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}#settings-dialog .operator-grid button{flex:initial;min-width:0;max-width:none}#settings-dialog .settings-actions{justify-content:space-between;flex-wrap:nowrap}#settings-dialog .settings-actions button{flex:initial;min-width:0;max-width:none;white-space:nowrap}\";\n document.head.append(previous);\n try{return after.map((a,i)=>({after:a,before:measure(groups[i])}))}\n finally{previous.remove()}\n})()";
   const snapshot=async (state,width,theme,mobile)=>{
     const row=await run(inspectExpression);
     assert.equal(row.width,width);
@@ -425,6 +427,17 @@ try{
       if(btn.outsideH||btn.overText||btn.overLegend){local.overflow++;issue("overflow");}
       if(btn.focus&&!btn.focus.active){local.focus++;issue("not-focusable");}
       if(btn.focus?.visible&&btn.focus.outline==="none"){local.focusNoOutline++;issue("no-visible-focus-outline");}
+    }
+    if(state.startsWith("settings-")) {
+      const pairs=await run(groupExpression);
+      for(const pair of pairs){
+        const a=pair.after,b=pair.before;
+        assert(a.controls.length>0);
+        assert(a.controls.every(c=>c.w>=44&&c.h>=44),JSON.stringify({width,theme,state,a}));
+        assert(a.maxExtra<=2 && a.maxGap<=a.gap+1.5 && (!a.fitsOne||a.rows===1),JSON.stringify({width,theme,state,a}));
+        assert(a.rows<=b.rows,JSON.stringify({width,theme,state,a,b}));
+        groupMeasurements.push({width,theme,state,...pair});
+      }
     }
     counts.push({width,theme,state,...local});
   };
@@ -489,6 +502,8 @@ try{
   console.log("BUTTON_AUDIT_COUNTS",JSON.stringify(counts));
   console.log("BUTTON_AUDIT_ISSUES",JSON.stringify([...issues.entries()]));
   assert.equal(issues.size,0,"Non-character control audit must have no reported defects");
+  assert.equal(groupMeasurements.length,72,"All footer and clustered operator groups measured");
+  console.log("COMPACT_GROUP_AUDIT",JSON.stringify(groupMeasurements));
 
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
