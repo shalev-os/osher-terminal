@@ -138,6 +138,7 @@ test("search panel is bounded, literal, touch navigable and clears on edit or es
   found=true;nodes.get("search-case").checked=true;nodes.get("search-whole").checked=true;
   nodes.get("search-case").listeners.change();
   assert.deepEqual(calls.at(-1),["next","a.b",false,true,true]);
+  assert.equal(nodes.get("search-options-summary").textContent,"Options (2)");
   ctx.search.emit({resultIndex:-1,resultCount:200});
   assert.match(nodes.get("search-match").textContent,/200\+ matches/);
   query.listeners.keydown({key:"Escape",preventDefault(){}});
@@ -149,7 +150,9 @@ test("search panel is bounded, literal, touch navigable and clears on edit or es
   assert.match(nodes.get("search-match").textContent,/too long/);
   query.value="new";query.listeners.input();
   assert.equal(panel.hidden,false);nodes.get("search-hide").listeners.click();assert.equal(panel.hidden,true);
-  query.listeners.focus();assert.equal(panel.hidden,false,"input focus restores hidden controls");
+  assert.equal(query.value,"","explicit close clears private search text");assert.equal(form.hidden,true);
+  nodes.get("search-toggle").listeners.click();assert.equal(form.hidden,false);assert.equal(nodes.get("search-toggle").attrs["aria-expanded"],"true");
+  query.value="new";query.listeners.input();query.listeners.focus();assert.equal(panel.hidden,false,"reopening lets the new query restore controls");
   failDecorations=true;form.listeners.submit({preventDefault(){}});
   assert.equal(nodes.get("search-match").textContent,"Match found (highlights unavailable)");
   assert.equal(query.attrs["aria-invalid"],"false");

@@ -132,6 +132,7 @@ try{
   assert(layout.dots.width>0 && layout.dots.top>=layout.bar.top && layout.dots.bottom<=layout.bar.bottom);
   assert(layout.close.width>=44 && layout.close.height>=44 && layout.add.width>=44 && layout.add.height>=44);
   assert.equal(layout.search,"rgba(0, 0, 0, 0)");
+  assert.equal(await run("document.getElementById('find').hidden && document.getElementById('search-toggle').getAttribute('aria-expanded')==='false'"),true,"search starts collapsed");
   assert(layout.settings.width>=19 && layout.settings.width<=21);
   assert.equal(layout.menuStroke,"1.8px");
 
@@ -158,7 +159,7 @@ try{
     const clock=document.querySelector(".connection-summary").getBoundingClientRect();
     const outer = tools.getBoundingClientRect(), rect = menu.getBoundingClientRect();
     return {
-      iconsFit: [...tools.querySelectorAll('button,#query')].every(el => {
+      iconsFit: [...tools.querySelectorAll('button,#query')].filter(el=>el.getBoundingClientRect().width>0).every(el => {
         const r = el.getBoundingClientRect();
         return r.left >= outer.left && r.right <= outer.right && r.top >= outer.top && r.bottom <= outer.bottom;
       }),
@@ -299,7 +300,8 @@ try{
     await run(`(() => {const s=document.getElementById("setting-theme");s.value=${JSON.stringify(theme)};s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
   };
   await choose("dark");
-  await run("document.getElementById('query').focus()");
+  await tap("#search-toggle");
+  assert.equal(await run("!document.getElementById('find').hidden && document.activeElement.id==='query'"),true,"touch search reveals and focuses field");
   assert.equal(await run("document.getElementById('setting-theme').value"),"dark");
   const dark = await readShell();
   assert.deepEqual(dark.buttonRadii,light.buttonRadii);
@@ -450,12 +452,14 @@ try{
     document.getElementById("copy-redact-undo").click();return {masked,restored:value.value};
   })()`);
   assert.deepEqual(redaction,{masked:"hello API_KEY=[REDACTED]",restored:"hello API_KEY=SYNTHETIC"});
+  assert.equal(await run("document.getElementById('copy-more').open"),false,"advanced copy tools start collapsed");
+  await tap("#copy-more summary");
   const visibleDraft=await run(`(()=>{const d=document.getElementById("copy-value");
     document.getElementById("copy-clear").click();const cleared=d.value===""&&document.getElementById("copy-confirm").disabled;
     document.getElementById("copy-visible").click();return {cleared,restored:d.value,focused:document.activeElement===d};})()`);
   assert(visibleDraft.cleared&&visibleDraft.restored.includes("Mock session"));
   await run(`(()=>{const t=document.getElementById("copy-value");t.value="Mock session";t.dispatchEvent(new Event("input",{bubbles:true}));t.select();document.getElementById("copy-find").click();})()`);
-  await eventually(()=>run("!document.getElementById('copy-dialog').open && document.getElementById('query').value==='Mock session' && document.getElementById('search-match').textContent.length>0"),"selected text searches locally");
+  await eventually(()=>run("!document.getElementById('copy-dialog').open && !document.getElementById('find').hidden && document.getElementById('query').value==='Mock session' && document.getElementById('search-match').textContent.length>0"),"selected text searches locally");
   await tap("#search-clear");
   const paste = await run(`(()=>{
     const screen=document.getElementById('screen');
@@ -547,6 +551,11 @@ try{
       await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       await call("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
       await snapshot("toolbar",width,theme,mobile);
+      assert.equal(await run("document.getElementById('find').hidden"),true);
+      await run("document.getElementById('search-toggle').click()");
+      await snapshot("toolbar-search-open",width,theme,mobile);
+      await run("document.getElementById('search-toggle').click()");
+      assert.equal(await run("document.getElementById('find').hidden && !document.getElementById('query').value"),true);
       // The scroll-latest controls are separately behavior-tested; expose only
       // their synthetic layout state here without generating any terminal input.
       await run("(()=>{const b=document.getElementById('scroll-latest');b.hidden=false;b.textContent='Latest (50)';b.setAttribute('aria-label','Jump to latest output, 50 lines below')})()");
@@ -579,14 +588,19 @@ try{
       await run("document.querySelector('#copy-button').click()");
       await eventually(()=>run("document.getElementById('copy-dialog').open"),"copy audit dialog");
       await snapshot("copy",width,theme,mobile);
+      await run("document.getElementById('copy-more').open=true");
+      await snapshot("copy-more",width,theme,mobile);
       await run("document.getElementById('copy-value').value='Synthetic API_KEY=demo';document.getElementById('copy-value').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('copy-value').setSelectionRange(0,0);document.getElementById('copy-redact').click()");
       await snapshot("copy-redaction",width,theme,mobile);
       await run("document.getElementById('copy-close').click()");
       await run("(()=>{const ev=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(ev,'clipboardData',{value:{getData:()=> 'synthetic fixture'}});document.getElementById('screen').dispatchEvent(ev)})()");
       await snapshot("paste",width,theme,mobile);
       await run("document.getElementById('paste-cancel').click()");
-      await run("(()=>{const q=document.getElementById('query');q.value='Mock session';q.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('find').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));})()");
+      await run("(()=>{document.getElementById('search-toggle').click();const q=document.getElementById('query');q.value='Mock session';q.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('find').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));})()");
       await snapshot("search",width,theme,mobile);
+      assert.equal(await run("document.getElementById('search-options').open"),false);
+      await run("document.getElementById('search-options').open=true");
+      await snapshot("search-options",width,theme,mobile);
       await run("document.getElementById('search-clear').click()");
     }
   }

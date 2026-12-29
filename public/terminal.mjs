@@ -543,7 +543,7 @@ function concealTerminal(){
   settingsDialog.close();
   privacyActive=true;clipboardRevision++;clipboardReading=false;pasteButton.removeAttribute("aria-busy");
   pasteVisibility++;keyboard.clearTransient();terminal.clearSelection();terminal.blur();
-  resetSearch();keyboard.setReady(false);pasteButton.disabled=true;copyButton.disabled=true;
+  showSearchEntry(false);keyboard.setReady(false);pasteButton.disabled=true;copyButton.disabled=true;
   privacyDialog.showModal();id("privacy-heading").focus({preventScroll:true});
 }
 id("privacy-conceal").addEventListener("click",concealTerminal);
@@ -742,7 +742,7 @@ pasteButton.before(copyButton);
 const copyDialog = document.createElement("dialog");
 copyDialog.id = "copy-dialog";
 copyDialog.setAttribute("aria-labelledby","copy-heading");
-copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-visible">Visible text</button><button type="button" id="copy-clear">Clear draft</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-find">Find selected text</button><button type="button" id="copy-redact">Preview redaction</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-save">Save .txt</button><button type="button" id="copy-close">Done</button></div>';
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><details id="copy-more"><summary>More copy tools</summary><div class="copy-extras"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-visible">Visible text</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-find">Find selection</button><button type="button" id="copy-save">Save .txt</button></div></details><div class="paste-actions"><button type="button" id="copy-clear">Clear draft</button><button type="button" id="copy-redact">Redact</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-close">Done</button></div>';
 document.querySelector("main").append(copyDialog);
 const copyValue = id("copy-value");
 const copyNote = id("copy-note");
@@ -809,7 +809,7 @@ function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTime
   } finally { link.remove();delay(()=>urls.revokeObjectURL(href),1000); }
   return true;
 }
-const copyHint = "Review the visible text or choose Scrollback to include earlier output. Copy stays on this device.";
+const copyHint = "Review the visible text before copying. More copy tools includes scrollback and local export. Copy stays on this device.";
 function visibleTerminalText(includeScrollback = false) {
   const buffer = terminal.buffer.active, lines = [];
   const start = includeScrollback ? 0 : buffer.viewportY;
@@ -828,7 +828,7 @@ function chooseText(text, selectAll) {
   copyValue.value = text;
   copyNote.textContent = copyHint;
   copyRevision++;redactionUndo=null;updateCopyControls();
-  if(!copyDialog.open)copyDialog.showModal();
+  if(!copyDialog.open){id("copy-more").open=false;copyDialog.showModal();}
   if (selectAll) {
     copyValue.focus({preventScroll:true});
     copyValue.select();
@@ -922,7 +922,7 @@ copyDialog.addEventListener("close",() => {
   copyRevision++;redactionUndo=null;copyValue.value="";copyNote.textContent="";updateCopyControls();
   if(copySearchTerm!==null){
     const value=copySearchTerm;copySearchTerm=null;
-    query.value=value;runSearch();query.focus({preventScroll:true});
+    showSearchEntry(true);query.value=value;runSearch();query.focus({preventScroll:true});
   }else copyButton.focus({preventScroll:true});
 });
 const pasteDialog = document.createElement("dialog");
@@ -1267,6 +1267,17 @@ function setFontSize(size,save = true) {
   resize();
 }
 const query = id("query");
+const searchToggle=id("search-toggle");
+const searchForm=id("find");
+function showSearchEntry(show){
+  searchForm.hidden=!show;searchToggle.setAttribute("aria-expanded",String(show));
+  const label=show?"Hide search":"Find in terminal";searchToggle.setAttribute("aria-label",label);searchToggle.title=label;
+  if(!show)resetSearch();
+}
+searchToggle.addEventListener("click",()=>{
+  const show=searchForm.hidden;showSearchEntry(show);
+  if(show)query.focus({preventScroll:true});else searchToggle.focus({preventScroll:true});
+});
 query.maxLength=256;
 query.setAttribute("autocomplete","off");
 query.setAttribute("autocorrect","off");
@@ -1277,7 +1288,7 @@ query.setAttribute("aria-controls","search-panel");
 query.setAttribute("aria-expanded","false");
 const searchPanel=document.createElement("section");
 searchPanel.id="search-panel";searchPanel.setAttribute("aria-label","Search controls");searchPanel.hidden=true;
-searchPanel.innerHTML='<div class="search-controls"><button type="button" id="search-prev" aria-label="Previous match">←</button><button type="button" id="search-next" aria-label="Next match">→</button><output id="search-match" role="status"></output><button type="button" id="search-clear">Clear</button><button type="button" id="search-hide" aria-label="Hide search controls">×</button></div><div class="search-options"><label><input id="search-case" type="checkbox">Match case</label><label><input id="search-whole" type="checkbox">Whole word</label></div>';
+searchPanel.innerHTML='<div class="search-controls"><button type="button" id="search-prev" aria-label="Previous match">←</button><button type="button" id="search-next" aria-label="Next match">→</button><output id="search-match" role="status"></output><button type="button" id="search-clear">Clear</button><button type="button" id="search-hide" aria-label="Hide search controls">×</button></div><details id="search-options"><summary id="search-options-summary">Options</summary><div class="search-options"><label><input id="search-case" type="checkbox">Match case</label><label><input id="search-whole" type="checkbox">Whole word</label></div></details>';
 terminalScreen.append(searchPanel);
 const searchStatus = id("search-match");
 let searchEngaged=false,searchResult=false,currentCount=null,searchRunning=false,highlightUnavailable=false,searchFailed=false;
@@ -1292,6 +1303,7 @@ function showSearchPanel(show) {
   searchPanel.hidden=!show;
   query.setAttribute("aria-expanded",String(show));
   if(show)query.setAttribute("aria-describedby","search-match");else query.removeAttribute("aria-describedby");
+  if(!show)id("search-options").open=false;
   const empty=!query.value;
   id("search-prev").disabled=id("search-next").disabled=id("search-clear").disabled=empty;
 }
@@ -1344,16 +1356,20 @@ id("find").addEventListener("submit", event => { event.preventDefault(); runSear
 query.addEventListener("keydown", event => {
   if(event.isComposing || event.keyCode===229)return;
   if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); runSearch(true); }
-  if (event.key === "Escape") { event.preventDefault();resetSearch(); }
+  if (event.key === "Escape") { event.preventDefault();if(query.value)resetSearch();else{showSearchEntry(false);searchToggle.focus({preventScroll:true});} }
 });
 query.addEventListener("input", () => {clearSearchResult();showSearchPanel(!!query.value);});
 query.addEventListener("focus",()=>{if(query.value)showSearchPanel(true);});
 id("search-prev").addEventListener("click",()=>runSearch(true));
 id("search-next").addEventListener("click",()=>runSearch());
 id("search-clear").addEventListener("click",()=>{resetSearch();query.focus();});
-id("search-hide").addEventListener("click",()=>{showSearchPanel(false);query.blur();id("keyboard-toggle").focus({preventScroll:true});});
+id("search-hide").addEventListener("click",()=>{showSearchEntry(false);searchToggle.focus({preventScroll:true});});
 searchPanel.addEventListener("keydown",event=>{if(!event.isComposing && event.keyCode!==229 && event.key==="Escape"){event.preventDefault();resetSearch();query.focus();}});
-for(const key of ["search-case","search-whole"])id(key).addEventListener("change",()=>{clearSearchResult();if(query.value)runSearch();});
+for(const key of ["search-case","search-whole"])id(key).addEventListener("change",()=>{
+  const count=Number(id("search-case").checked)+Number(id("search-whole").checked);
+  id("search-options-summary").textContent=count ? "Options ("+count+")" : "Options";
+  clearSearchResult();if(query.value)runSearch();
+});
 query.title = "Find next: Enter · Find previous: Shift+Enter · Clear: Escape";
 
 const latestButton=document.createElement("button");
