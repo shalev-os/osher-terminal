@@ -343,14 +343,22 @@ try{
     const c=document.getElementById('setting-contrast');c.value='7';c.dispatchEvent(new Event('change',{bubbles:true}));
     document.getElementById('setting-reader').click();
     const saved=JSON.parse(localStorage.getItem('osher-terminal-appearance-v1'));
-    return {contrast:saved.contrast,reader:saved.screenReader,diagnostics:document.getElementById('diagnostics-value').value};
+    return {contrast:saved.contrast,reader:saved.screenReader};
   })()`);
   assert.equal(details.contrast,7);assert.equal(details.reader,true);
+  assert.equal(await run("document.getElementById('diagnostics-value').value"),"","diagnostics are not prepared on basic settings open");
+  await tap("#settings-advanced > summary");
+  await tap("#settings-diagnostics > summary");
+  await eventually(()=>run("document.getElementById('diagnostics-value').value.length>0"),"diagnostics prepared only when disclosed");
+  details.diagnostics=await run("document.getElementById('diagnostics-value').value");
   assert.match(details.diagnostics,/Osher Terminal \| local diagnostics/);
   assert.match(details.diagnostics,/Geometry: \d+ × \d+/);
   assert.match(details.diagnostics,/Local renderer queued frames: \d+/);
   assert.match(details.diagnostics,/Geometry update pending: (Yes|No)/);
   assert(!/token|username|http|Mock session/.test(details.diagnostics));
+  await tap("#settings-advanced > summary");
+  await eventually(()=>run("!document.getElementById('settings-diagnostics').open && !document.getElementById('diagnostics-value').value"),"closing advanced clears diagnostic snapshot");
+  await run("document.querySelector('#settings-dialog details:nth-of-type(4)').open=true");
   const label = await run(`(()=>{
     const field=document.getElementById("workspace-label");
     field.value='Local demo';document.getElementById("workspace-label-apply").click();
@@ -376,14 +384,14 @@ try{
   await tap("#settings-close");await drawerClosed();
   // Device-local preferences: typed allowlist, reviewed changes, no silent imports.
   await tap("#settings-button");await waitForDrawer();
-  await run(`(()=>{document.querySelector('#settings-dialog details:nth-of-type(6)').open=true;
+  await run(`(()=>{document.getElementById('settings-advanced').open=true;document.getElementById('settings-profile').open=true;
     document.getElementById("preferences-show").click();const d=document.getElementById("preferences-value"),raw=d.value;
     document.getElementById("preferences-clear").click();const fixture=new DataTransfer();
     fixture.items.add(new File([raw],"fixture-preferences.json",{type:"application/json"}));
     const f=document.getElementById("preferences-file");f.files=fixture.files;f.dispatchEvent(new Event("change",{bubbles:true}));
   })()`);
   await eventually(()=>run("document.getElementById('preferences-note').textContent.includes('Local profile loaded') && document.getElementById('preferences-apply').disabled"),"local JSON file loaded but not auto-applied");
-  const preferenceState=await run(`(()=>{document.querySelector('#settings-dialog details:nth-of-type(6)').open=true;
+  const preferenceState=await run(`(()=>{document.getElementById('settings-advanced').open=true;document.getElementById('settings-profile').open=true;
     const d=document.getElementById("preferences-value"),apply=document.getElementById("preferences-apply");
     document.getElementById("preferences-show").click();const profile=JSON.parse(d.value),initial=profile.preferences.theme;
     const noPrivate=!/Mock session|workspaceLabel|AuthToken|terminalOutput/.test(d.value);
@@ -404,7 +412,7 @@ try{
   })()`);
   assert(largeTargets.count>20&&largeTargets.tooSmall===0&&!largeTargets.overflow,JSON.stringify(largeTargets));
   await tap("#keyboard-toggle");await tap("#settings-button");await waitForDrawer();
-  await run(`(()=>{document.querySelector('#settings-dialog details:nth-of-type(6)').open=true;
+  await run(`(()=>{document.getElementById('settings-advanced').open=true;document.getElementById('settings-profile').open=true;
     const d=document.getElementById("preferences-value");d.value='{"format":"osher-terminal-preferences","version":1,"preferences":{"token":"synthetic"}}';
     d.dispatchEvent(new Event("input",{bubbles:true}));document.getElementById("preferences-preview").click();})()`);
   assert.equal(await run("document.getElementById('preferences-apply').disabled"),true);
@@ -564,10 +572,14 @@ try{
       await run("document.querySelector('#settings-button').click()");
       await waitForDrawer();
       await snapshot("settings-collapsed",width,theme,mobile);
-      for(let section=1;section<=6;section++){
+      for(let section=1;section<=5;section++){
         await run("document.querySelector('#settings-dialog details:nth-of-type("+section+") summary').click()");
         await snapshot("settings-"+section,width,theme,mobile);
       }
+      await run("document.querySelector('#settings-diagnostics > summary').click()");
+      await snapshot("settings-diagnostics",width,theme,mobile);
+      await run("document.querySelector('#settings-profile > summary').click()");
+      await snapshot("settings-profile",width,theme,mobile);
       await run("document.querySelector('#settings-close').click()");
       await drawerClosed();
       await run("document.querySelector('#keyboard-toggle').click()");
@@ -609,7 +621,7 @@ try{
   console.log("BUTTON_AUDIT_COUNTS",JSON.stringify(counts));
   console.log("BUTTON_AUDIT_ISSUES",JSON.stringify([...issues.entries()]));
   assert.equal(issues.size,0,"Non-character control audit must have no reported defects");
-  assert.equal(groupMeasurements.length,104,"All footer and clustered operator groups measured, including the profile groups");
+  assert.equal(groupMeasurements.length,112,"All footer and clustered operator groups measured, including the profile groups");
   console.log("COMPACT_GROUP_AUDIT",JSON.stringify(groupMeasurements));
 
   await tap("#settings-button");await waitForDrawer();

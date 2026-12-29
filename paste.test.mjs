@@ -268,8 +268,9 @@ test("ResizeObserver coalesces multiple changes and skips a now-hidden page", ()
 test("copy attempts are single-flight; stale asynchronous completion does not overwrite an edited draft",async()=>{
   let click,close,finish,writes=0,focus=0;
   const field={value:"original",selectionStart:0,selectionEnd:0,focus(){},setSelectionRange(){}};
-  const ctx={copyValue:field,copyNote:{textContent:"initial"},copyRevision:0,copyWriting:false,redactionUndo:null,copySearchTerm:null,
-    copyConfirm:{addEventListener(_,fn){click=fn;}},copyDialog:{open:true,addEventListener(_,fn){close=fn;},close(){}},
+  const body={};const document={body,activeElement:body};
+  const ctx={document,copyValue:field,copyNote:{textContent:"initial"},copyRevision:0,copyWriting:false,redactionUndo:null,copySearchTerm:null,
+    copyConfirm:{addEventListener(_,fn){click=fn;}},copyDialog:{open:true,contains:()=>false,addEventListener(_,fn){close=fn;},close(){}},
     copyButton:{focus(){focus++;}},updateCopyControls(){},id:()=>({addEventListener(){}}),
     navigator:{clipboard:{writeText(){writes++;return new Promise(resolve=>finish=resolve);}}}};
   runInNewContext(between('copyConfirm.addEventListener("click"', "const pasteDialog ="),ctx);
@@ -277,6 +278,7 @@ test("copy attempts are single-flight; stale asynchronous completion does not ov
   field.value="edited";ctx.copyRevision++;ctx.copyNote.textContent="edited note";
   finish();await pending;assert.equal(ctx.copyNote.textContent,"edited note");
   close();assert.equal(field.value,"");assert.equal(focus,1);
+  document.activeElement={};field.value="later";close();assert.equal(field.value,"");assert.equal(focus,1);
 });
 test("accessibility and quick-key preferences validate stored settings without terminal content",()=>{
   const defaults={face:"system",keyboard:100,blink:true,theme:"system",lineHeight:1.3,repeatBackspace:true,repeatSpeed:"standard",cursorStyle:"block",scrollback:1500,screenReader:false,contrast:1,quickOrder:[...quickKeyIds],quickHidden:[]};
