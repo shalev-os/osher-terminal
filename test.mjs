@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel,boundedWorkspaceRequest,createGeometrySync} from './public/connection.mjs';
+import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel,boundedWorkspaceRequest,createGeometrySync,serializeTerminalPreferences,parseTerminalPreferences,compareTerminalPreferences} from './public/connection.mjs';
 let clock=0, visible=true, online=true, serial=0, restores=0;
 const queue=new Map(), wires=[], statuses=[];
 const c=resilientConnection({
@@ -618,3 +618,16 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.deepEqual(status.at(-1),["Offline",false]);assert.equal(c.socket,undefined);assert.equal(stopped,1);
   c.stop();console.log("Missed offline event during background resume cannot leave false Live state.");
 }
+
+{
+ const profile={face:"system",keyboard:100,theme:"dark",lineHeight:1.3,repeatSpeed:"standard",cursorStyle:"block",scrollback:1500,contrast:7,language:"he",keyboardTargets:"large",blink:true,repeatBackspace:false,screenReader:true,fontSize:18,quickOrder:[...quickKeyIds],quickHidden:[]};
+ const encoded=serializeTerminalPreferences({...profile,secret:"never export",history:"never export",workspaceLabel:"never export"});
+ assert(!encoded.includes("never export"));assert.deepEqual(parseTerminalPreferences(encoded),profile);
+ const wrap=preferences=>JSON.stringify({format:"osher-terminal-preferences",version:1,preferences});
+ for(const p of [{...profile,token:"bad"},{...profile,face:"custom"},{...profile,fontSize:1},{...profile,blink:1},{...profile,keyboardTargets:"invalid"},{...profile,quickOrder:[quickKeyIds[0],quickKeyIds[0]]},{...profile,quickHidden:["unknown"]}])assert.throws(()=>parseTerminalPreferences(wrap(p)));
+ assert.throws(()=>parseTerminalPreferences("x".repeat(9000)));
+ assert.throws(()=>parseTerminalPreferences(encoded.replace('"version": 1','"version": 9')));
+ assert.throws(()=>parseTerminalPreferences("[]"));
+ assert.deepEqual(compareTerminalPreferences(profile,{...profile,language:"en",fontSize:21}).map(c=>c.key),["language","fontSize"]);
+}
+console.log("Versioned portable UI preferences validate exactly, reject extra/unknown fields, and compare without terminal content.");

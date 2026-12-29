@@ -372,6 +372,47 @@ try{
   await run(`(()=>{ document.getElementById('setting-reader').click();
     const c=document.getElementById('setting-contrast');c.value='1';c.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await tap("#settings-close");await drawerClosed();
+  // Device-local preferences: typed allowlist, reviewed changes, no silent imports.
+  await tap("#settings-button");await waitForDrawer();
+  await run(`(()=>{document.querySelector('#settings-dialog details:nth-of-type(6)').open=true;
+    document.getElementById("preferences-show").click();const d=document.getElementById("preferences-value"),raw=d.value;
+    document.getElementById("preferences-clear").click();const fixture=new DataTransfer();
+    fixture.items.add(new File([raw],"fixture-preferences.json",{type:"application/json"}));
+    const f=document.getElementById("preferences-file");f.files=fixture.files;f.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+  await eventually(()=>run("document.getElementById('preferences-note').textContent.includes('Local profile loaded') && document.getElementById('preferences-apply').disabled"),"local JSON file loaded but not auto-applied");
+  const preferenceState=await run(`(()=>{document.querySelector('#settings-dialog details:nth-of-type(6)').open=true;
+    const d=document.getElementById("preferences-value"),apply=document.getElementById("preferences-apply");
+    document.getElementById("preferences-show").click();const profile=JSON.parse(d.value),initial=profile.preferences.theme;
+    const noPrivate=!/Mock session|workspaceLabel|AuthToken|terminalOutput/.test(d.value);
+    profile.preferences.theme=initial==="dark"?"light":"dark";
+    profile.preferences.keyboardTargets="large";d.value=JSON.stringify(profile);d.dispatchEvent(new Event("input",{bubbles:true}));
+    document.getElementById("preferences-preview").click();
+    const review= !apply.disabled&&document.getElementById("preferences-diff").children.length===2;
+    const unchanged=document.getElementById("setting-theme").value===initial;
+    d.value+=" ";d.dispatchEvent(new Event("input",{bubbles:true}));const invalidated=apply.disabled;
+    document.getElementById("preferences-preview").click();apply.click();
+    return {noPrivate,review,unchanged,invalidated,large:document.getElementById("keys").dataset.targets==="large",applied:document.getElementById("setting-theme").value===profile.preferences.theme};
+  })()`);
+  assert(Object.values(preferenceState).every(Boolean),JSON.stringify(preferenceState));
+  await tap("#settings-close");await drawerClosed();await tap("#keyboard-toggle");
+  const largeTargets=await run(`(()=>{const root=document.getElementById("keys");
+    const buttons=[...root.querySelectorAll("button")].filter(b=>b.getBoundingClientRect().width>0);
+    return {count:buttons.length,tooSmall:buttons.filter(b=>{const r=b.getBoundingClientRect();return r.width<44||r.height<44;}).length,overflow:document.documentElement.scrollWidth>innerWidth};
+  })()`);
+  assert(largeTargets.count>20&&largeTargets.tooSmall===0&&!largeTargets.overflow,JSON.stringify(largeTargets));
+  await tap("#keyboard-toggle");await tap("#settings-button");await waitForDrawer();
+  await run(`(()=>{document.querySelector('#settings-dialog details:nth-of-type(6)').open=true;
+    const d=document.getElementById("preferences-value");d.value='{"format":"osher-terminal-preferences","version":1,"preferences":{"token":"synthetic"}}';
+    d.dispatchEvent(new Event("input",{bubbles:true}));document.getElementById("preferences-preview").click();})()`);
+  assert.equal(await run("document.getElementById('preferences-apply').disabled"),true);
+  await run(`(()=>{document.getElementById("preferences-show").click();const d=document.getElementById("preferences-value"),profile=JSON.parse(d.value);
+    profile.preferences.keyboardTargets="compact";d.value=JSON.stringify(profile);d.dispatchEvent(new Event("input",{bubbles:true}));document.getElementById("preferences-preview").click();
+    document.getElementById("preferences-apply").click();document.getElementById("preferences-undo").click();
+  })()`);
+  assert.equal(await run("document.getElementById('keys').dataset.targets"),"large");
+  await run(`(()=>{const f=document.getElementById("setting-targets");f.value="compact";f.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await tap("#settings-close");await drawerClosed();
   await tap("#keyboard-toggle");
   assert.equal(await run("document.querySelectorAll('#keys .mobile-navigation .key-row:nth-child(2) button').length"),5);
   assert.equal(await run("document.documentElement.scrollWidth<=innerWidth"),true);
@@ -496,7 +537,7 @@ try{
       await run("document.querySelector('#settings-button').click()");
       await waitForDrawer();
       await snapshot("settings-collapsed",width,theme,mobile);
-      for(let section=1;section<=5;section++){
+      for(let section=1;section<=6;section++){
         await run("document.querySelector('#settings-dialog details:nth-of-type("+section+") summary').click()");
         await snapshot("settings-"+section,width,theme,mobile);
       }
@@ -536,7 +577,7 @@ try{
   console.log("BUTTON_AUDIT_COUNTS",JSON.stringify(counts));
   console.log("BUTTON_AUDIT_ISSUES",JSON.stringify([...issues.entries()]));
   assert.equal(issues.size,0,"Non-character control audit must have no reported defects");
-  assert.equal(groupMeasurements.length,72,"All footer and clustered operator groups measured");
+  assert.equal(groupMeasurements.length,96,"All footer and clustered operator groups measured, including the profile groups");
   console.log("COMPACT_GROUP_AUDIT",JSON.stringify(groupMeasurements));
 
   assert.deepEqual(sheetRequests,[]);

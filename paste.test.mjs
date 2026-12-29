@@ -332,12 +332,13 @@ test("diagnostic copy writes only the local prepared snapshot and provides selec
 });
 test("apply accessibility preferences changes xterm options and persists only appearance settings",()=>{
   let persisted;
-  const options={},prefs={blink:true,cursorStyle:"block",scrollback:1500,lineHeight:1.3,screenReader:true,contrast:7,keyboard:100};
-  const ctx={appearance:prefs,terminal:{options},applyTheme(){},appearanceKey:"fixture",document:{querySelector:()=>({style:{setProperty(){}}})},
+  const options={},prefs={blink:true,cursorStyle:"block",scrollback:1500,lineHeight:1.3,screenReader:true,contrast:7,keyboard:100,keyboardTargets:"large"};
+  const keys={dataset:{}};
+  const ctx={appearance:prefs,terminal:{options},applyTheme(){},appearanceKey:"fixture",id:()=>keys,document:{querySelector:()=>({style:{setProperty(){}}})},
     localStorage:{setItem(_key,value){persisted=JSON.parse(value);}}};
   const apply=runInNewContext(between("function applyAppearance",'settingsButton.addEventListener("click"')+"\napplyAppearance",ctx);
   apply();assert.equal(options.screenReaderMode,true);assert.equal(options.minimumContrastRatio,7);
-  assert.deepEqual(persisted,prefs);
+  assert.deepEqual(persisted,prefs);assert.equal(keys.dataset.targets,"large");
   prefs.contrast=4.5;prefs.screenReader=false;apply();assert.equal(options.minimumContrastRatio,4.5);assert.equal(options.screenReaderMode,false);
 });
 
