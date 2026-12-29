@@ -1,4 +1,4 @@
-import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel } from "./connection.mjs";
+import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext } from "./connection.mjs";
 import { Terminal } from "/vendor/xterm.mjs";
 import { FitAddon } from "/vendor/addon-fit.mjs";
 import { SearchAddon } from "/vendor/addon-search.mjs";
@@ -19,7 +19,7 @@ if (clock) {
 }
 const fontKey = "osher-terminal-font-size-v2";
 const savedSize = (() => {
-  try { const n = Number(localStorage.getItem(fontKey)); return n >= 10 && n <= 25 ? n : null; }
+  try { const n = Number(localStorage.getItem(fontKey)); return Number.isInteger(n) && n >= 10 && n <= 25 ? n : null; }
   catch { return null; }
 })();
 const defaultFace = '"SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
@@ -339,7 +339,7 @@ const appearanceKey = "osher-terminal-appearance-v1";
 function loadAppearance() {
   try {
     const p = JSON.parse(localStorage.getItem(appearanceKey));
-    if (!p || typeof p !== "object") return {...defaults};
+    if (!p || typeof p !== "object" || Array.isArray(p)) return {...defaults};
     return {
       face: Object.hasOwn(fonts,p.face) ? p.face : defaults.face,
       keyboard:[90,100,110,120].includes(p.keyboard) ? p.keyboard : defaults.keyboard,
@@ -646,6 +646,15 @@ function redactSensitiveText(value) {
   text=text.replace(/(\bAuthorization\s*:\s*(?:Bearer|Basic)\s+)([^\s]+)/gi,(_match,prefix,secret)=>secret==="[REDACTED]"?prefix+secret:prefix+replace());
   text=text.replace(/(\b(?:[A-Z0-9_]*(?:PASSWORD|TOKEN|SECRET|API_KEY|ACCESS_KEY)[A-Z0-9_]*)\s*=\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s;]+)/gi,
     (_match,prefix,secret)=>secret==="[REDACTED]"?prefix+secret:prefix+replace());
+  // Cover common structured logs and config formats. Preserve labels and
+  // punctuation; this is a preview, never a claim that all secrets are caught.
+  text=text.replace(/("(?:password|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret)"\s*:\s*)"(?:[^"\\\r\n]|\\.)*"/gi,
+    (match,prefix)=>match===prefix+'"[REDACTED]"'?match:prefix+'"'+replace()+'"');
+  text=text.replace(/(^|[\r\n])(\s*(?:Cookie|Set-Cookie)\s*:\s*)([^\r\n]+)/gi,
+    (match,line,prefix,secret)=>secret==="[REDACTED]"?match:line+prefix+replace());
+  text=text.replace(/(\b(?:https?|ftp|postgres(?:ql)?|mysql|redis):\/\/[^\s:/@]+:)([^\s/@]+)(@)/gi,
+    (match,prefix,secret,suffix)=>secret==="[REDACTED]"?match:prefix+replace()+suffix);
+  text=text.replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,replace);
   return {text,count};
 }
 function updateCopyControls() {
@@ -667,10 +676,6 @@ function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTime
   return true;
 }
 const copyHint = "Review the visible text or choose Scrollback to include earlier output. Copy stays on this device.";
-const copyConfirmation = document.createElement("div");
-copyConfirmation.className = "sr-only";
-copyConfirmation.setAttribute("role","status");
-copyButton.after(copyConfirmation);
 function visibleTerminalText(includeScrollback = false) {
   const buffer = terminal.buffer.active, lines = [];
   const start = includeScrollback ? 0 : buffer.viewportY;
@@ -678,10 +683,12 @@ function visibleTerminalText(includeScrollback = false) {
   for (let n = start; n < end; n++) {
     const line = buffer.getLine(n);
     if (!line) continue;
-    if (line.isWrapped && lines.length) lines[lines.length-1] += line.translateToString(true);
-    else lines.push(line.translateToString(true));
+    const followsWrapped= n+1<end && buffer.getLine(n+1)?.isWrapped;
+    const text=line.translateToString(!followsWrapped);
+    if (line.isWrapped && lines.length) lines[lines.length-1] += text;
+    else lines.push(text);
   }
-  return lines.join("\n").trimEnd();
+  return lines.join("\n").replace(/\n+$/,"");
 }
 function chooseText(text, selectAll) {
   copyValue.value = text;
@@ -696,22 +703,11 @@ function chooseText(text, selectAll) {
     copyConfirm.focus({preventScroll:true});
   }
 }
-let confirmationTimer;
-async function copyFromTerminal() {
+function copyFromTerminal() {
   if(copyDialog.open || copyWriting)return;
-  const selected = terminal.getSelection();
-  if (!selected) { chooseText(visibleTerminalText(),false); return; }
-  copyWriting=true;
-  try { await navigator.clipboard.writeText(selected); }
-  catch { copyWriting=false;chooseText(selected,true); return; }
-  finally { copyWriting=false; }
-  copyButton.dataset.copied = "true";
-  copyConfirmation.textContent = "Copied";
-  clearTimeout(confirmationTimer);
-  confirmationTimer = setTimeout(() => {
-    delete copyButton.dataset.copied;
-    copyConfirmation.textContent = "";
-  },1500);
+  const selected=terminal.getSelection();
+  chooseText(selected || visibleTerminalText(),!!selected);
+  if(selected)copyNote.textContent="Review selected terminal text. Nothing is copied until you choose Copy.";
 }
 copyButton.addEventListener("click",copyFromTerminal);
 id("copy-scrollback").addEventListener("click", () => {
@@ -780,21 +776,52 @@ copyDialog.addEventListener("close",() => {
 const pasteDialog = document.createElement("dialog");
 pasteDialog.id = "paste-dialog";
 pasteDialog.setAttribute("aria-labelledby","paste-heading");
-pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><output id="paste-count" class="text-count" aria-live="off"></output><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-clear">Clear</button><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
+pasteDialog.innerHTML = '<h2 id="paste-heading">Paste into terminal</h2><label for="paste-value">Text to paste</label><textarea id="paste-value" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><output id="paste-count" class="text-count" aria-live="off"></output><p id="paste-target" class="text-count"></p><p id="paste-normalization" class="text-count"></p><p id="paste-note" role="status">Paste text here, then choose Insert.</p><div class="paste-actions"><button type="button" id="paste-clear">Clear</button><button type="button" id="paste-review-target" hidden>Review current target</button><button type="button" id="paste-cancel">Cancel</button><button type="button" id="paste-insert">Insert</button></div>';
 document.querySelector("main").append(pasteDialog);
 const pasteValue = id("paste-value");
 const pasteNote = id("paste-note");
 const pasteInsert=id("paste-insert");
+pasteValue.maxLength=32768;
+pasteValue.setAttribute("aria-describedby","paste-target paste-normalization paste-note");
+let pasteTarget=null, pasteVisibility=0;
+function currentPasteContext(){
+  if(document.hidden || pasteButton.disabled || !connection.socket)return null;
+  const workspace=workspaceTabs?workspaceTabs.pasteScope():"single";
+  if(workspace===null)return null;
+  return {socket:connection.socket,workspace,visibility:pasteVisibility,
+    bracketed:!!terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode};
+}
+function pasteTargetMessage(){
+  const current=currentPasteContext();
+  if(!current)return "Wait for the terminal and workspace to reconnect. Your text stays here.";
+  if(!samePasteContext(pasteTarget,current))return "Terminal, workspace or paste mode changed. Review the current target first.";
+  return "";
+}
+function updatePasteContext(){
+  if(!pasteDialog.open)return;
+  const current=currentPasteContext();
+  if(!samePasteContext(pasteTarget,current))pasteTarget=null;
+  const message=pasteTargetMessage();
+  const observedTab=id("workspace-tabs").querySelector('button[aria-pressed="true"]')?.textContent;
+  const target=current?(observedTab||"Active terminal")+" · "+(current.bracketed?"Bracketed paste available":"One-line paste only"):"Terminal target not verified";
+  id("paste-target").textContent=target;
+  const button=id("paste-review-target");
+  button.hidden=!message;button.disabled=!current;
+  updatePasteControls();
+  if(message)pasteNote.textContent=message;
+}
 function updatePasteControls() {
   const value=pasteValue.value;
   const result=preparePaste(value, terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode);
-  const normalized=typeof result.value==="string" ? result.value : value.replace(/\r\n?/g,"\n").replace(/\n+$/,"");
-  id("paste-count").textContent=textCount(normalized)+" / 16,384 byte limit";
-  pasteInsert.disabled = pasteButton.disabled || !!result.message;
+  const normalized=typeof result.value==="string" ? result.value : value.length<=32768 ? value.replace(/\r\n?/g,"\n").replace(/\n+$/,"") : null;
+  id("paste-count").textContent=(normalized===null?"Draft too large":textCount(normalized))+" / 16,384 byte limit";
+  id("paste-normalization").textContent=normalized!==null&&value!==normalized?"Line endings normalized; trailing newlines removed before insertion.":"";
+  pasteInsert.disabled = pasteButton.disabled || !!result.message || !!pasteTargetMessage();
   pasteValue.setAttribute("aria-invalid",String(!!value && !!result.message));
   return result;
 }
 function preparePaste(input, bracketed) {
+  if(input.length>32768)return {message:"This text is too long. Paste it in smaller parts."};
   const value = input.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
   if (!value) return {message:"No text to paste."};
   if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(value)) return {message:"Control characters cannot be pasted. Review the text."};
@@ -806,6 +833,8 @@ function preparePaste(input, bracketed) {
 let pasteAttempt;
 function insertPaste(text) {
   if (pasteButton.disabled) return "Reconnect, then tap Insert again. Your text is kept here.";
+  const targetError=pasteTargetMessage();
+  if(targetError)return targetError;
   const result = preparePaste(text, terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode);
   if (result.message) return result.message;
   // xterm emits onData synchronously from paste(); keep its terminal-safe encoding.
@@ -818,28 +847,51 @@ function insertPaste(text) {
   if (attempt.outcome === "disconnected") return "Reconnect, then tap Insert again. Your text is kept here.";
   return "Paste did not reach the terminal. Tap Insert to try again.";
 }
-function reviewPaste(text = "", message = "Paste text here, then choose Insert.") {
-  if (!pasteDialog.open) pasteDialog.showModal();
+function reviewPaste(text = "", message = "Paste text here, then choose Insert.", target=currentPasteContext()) {
+  if (pasteDialog.open)return;
+  clipboardRevision++;clipboardReading=false;pasteButton.removeAttribute("aria-busy");
+  pasteTarget=target;
+  pasteDialog.showModal();
+  if(text.length>32768){text="";message="Clipboard text exceeds the review limit. Select a smaller passage; nothing was inserted.";}
   pasteValue.value = text;
   const error=updatePasteControls().message;
   pasteNote.textContent = text && error ? error : message;
+  updatePasteContext();
   pasteValue.focus();
 }
-let clipboardReading = false;
+let clipboardReading = false, clipboardRevision=0;
 async function readClipboard() {
-  if (pasteButton.disabled || clipboardReading || pasteDialog.open) return;
+  if (pasteButton.disabled || pasteDialog.open) return;
+  const target=currentPasteContext();
+  if(clipboardReading){
+    // A second explicit tap can recover from an unresolved browser permission
+    // prompt. Its old promise is ignored even if it later resolves.
+    clipboardReading=false;clipboardRevision++;
+    pasteButton.removeAttribute("aria-busy");
+    reviewPaste("", "Paste text here manually; previous clipboard request ignored.",target);
+    return;
+  }
   clipboardReading = true;
+  const revision=++clipboardRevision;
+  pasteButton.setAttribute("aria-busy","true");
   try {
     const text = await navigator.clipboard.readText();
     // Always review before insertion, including single-line text. Clipboard
     // permission can resolve after switching tmux tabs or reconnecting.
-    if(!pasteDialog.open)reviewPaste(text, "Review the text and active tab, then choose Insert.");
-  } catch { if(!pasteDialog.open)reviewPaste(); }
-  finally { clipboardReading = false; }
+    if(revision===clipboardRevision&&!pasteDialog.open)reviewPaste(text, "Review the text and active tab, then choose Insert.",target);
+  } catch { if(revision===clipboardRevision&&!pasteDialog.open)reviewPaste("", "Clipboard access unavailable. Paste text here manually.",target); }
+  finally { if(revision===clipboardRevision){clipboardReading=false;pasteButton.removeAttribute("aria-busy");} }
 }
 pasteButton.addEventListener("click", readClipboard);
 pasteValue.addEventListener("input",()=>{
-  pasteNote.textContent=updatePasteControls().message || "Review text, then choose Insert.";
+  pasteNote.textContent=updatePasteControls().message || pasteTargetMessage() || "Review text, then choose Insert.";
+});
+id("paste-review-target").addEventListener("click",()=>{
+  const current=currentPasteContext();
+  if(!current)return;
+  pasteTarget=current; updatePasteContext();
+  pasteNote.textContent="Current observed target reviewed. Check the text, then choose Insert.";
+  pasteValue.focus({preventScroll:true});
 });
 id("paste-clear").addEventListener("click",()=>{
   pasteValue.value="";pasteNote.textContent="Paste draft cleared.";updatePasteControls();pasteValue.focus();
@@ -861,10 +913,11 @@ terminalScreen.addEventListener("drop",event=>{
 id("paste-cancel").addEventListener("click", () => pasteDialog.close());
 id("paste-insert").addEventListener("click", () => {
   const error = insertPaste(pasteValue.value);
-  if (error) pasteNote.textContent = error;
+  if (error) {updatePasteContext();pasteNote.textContent = error;}
   else pasteDialog.close();
 });
 pasteDialog.addEventListener("close", () => {
+  pasteTarget=null;
   pasteValue.value="";pasteNote.textContent="";updatePasteControls();
   if(!pasteButton.disabled)pasteButton.focus({preventScroll:true});
 });
@@ -1001,7 +1054,7 @@ const connection = resilientConnection({
     id("state").dataset.offline = String(text === "Offline");
     keyboard.setReady(ready);
     pasteButton.disabled = !ready;
-    if(pasteDialog.open)updatePasteControls();
+    if(pasteDialog.open)updatePasteContext();
     reloadForAccess = reload;
     const label = reload ? "Reload page to reconnect to terminal" : "Reconnect terminal";
     reconnectButton.title = label;
@@ -1043,7 +1096,7 @@ new ResizeObserver(()=>{
 let resizeQueued=false;
 function setFontSize(size,save = true) {
   if (!Number.isFinite(size)) return;
-  terminal.options.fontSize = Math.min(25, Math.max(10, size));
+  terminal.options.fontSize = Math.min(25, Math.max(10, Math.round(size)));
   if (save) {
     try { localStorage.setItem(fontKey, String(terminal.options.fontSize)); } catch { /* Size still works. */ }
   }
@@ -1052,6 +1105,11 @@ function setFontSize(size,save = true) {
 }
 const query = id("query");
 query.maxLength=256;
+query.setAttribute("autocomplete","off");
+query.setAttribute("autocorrect","off");
+query.setAttribute("autocapitalize","off");
+query.spellcheck=false;
+query.dir="auto";
 query.setAttribute("aria-controls","search-panel");
 query.setAttribute("aria-expanded","false");
 const searchPanel=document.createElement("section");
@@ -1070,6 +1128,7 @@ const searchOptions=()=>({
 function showSearchPanel(show) {
   searchPanel.hidden=!show;
   query.setAttribute("aria-expanded",String(show));
+  if(show)query.setAttribute("aria-describedby","search-match");else query.removeAttribute("aria-describedby");
   const empty=!query.value;
   id("search-prev").disabled=id("search-next").disabled=id("search-clear").disabled=empty;
 }
@@ -1120,6 +1179,7 @@ function resetSearch(){
 }
 id("find").addEventListener("submit", event => { event.preventDefault(); runSearch(); });
 query.addEventListener("keydown", event => {
+  if(event.isComposing || event.keyCode===229)return;
   if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); runSearch(true); }
   if (event.key === "Escape") { event.preventDefault();resetSearch(); }
 });
@@ -1128,8 +1188,8 @@ query.addEventListener("focus",()=>{if(query.value)showSearchPanel(true);});
 id("search-prev").addEventListener("click",()=>runSearch(true));
 id("search-next").addEventListener("click",()=>runSearch());
 id("search-clear").addEventListener("click",()=>{resetSearch();query.focus();});
-id("search-hide").addEventListener("click",()=>{showSearchPanel(false);query.blur();});
-searchPanel.addEventListener("keydown",event=>{if(event.key==="Escape"){event.preventDefault();resetSearch();query.focus();}});
+id("search-hide").addEventListener("click",()=>{showSearchPanel(false);query.blur();id("keyboard-toggle").focus({preventScroll:true});});
+searchPanel.addEventListener("keydown",event=>{if(!event.isComposing && event.keyCode!==229 && event.key==="Escape"){event.preventDefault();resetSearch();query.focus();}});
 for(const key of ["search-case","search-whole"])id(key).addEventListener("change",()=>{clearSearchResult();if(query.value)runSearch();});
 query.title = "Find next: Enter · Find previous: Shift+Enter · Clear: Escape";
 
@@ -1154,17 +1214,24 @@ function updateScrollNotice() {
 latestButton.addEventListener("click",()=>{terminal.scrollToBottom();updateScrollNotice();});
 terminal.onScroll(updateScrollNotice);
 terminal.onWriteParsed(updateScrollNotice);
+let observedPasteMode=false;
+terminal.onWriteParsed(()=>{
+  const next=!!terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode;
+  if(next!==observedPasteMode){observedPasteMode=next;updatePasteContext();}
+});
+document.addEventListener("osher-workspace-context-change",updatePasteContext);
 document.addEventListener("visibilitychange",updateScrollNotice);
 reconnectButton.addEventListener("click", () => {
   if (reloadForAccess) location.reload();
   else connection.manual();
 });
 document.addEventListener("visibilitychange", () => {
-  if(document.hidden)connection.background();
+  if(document.hidden){pasteVisibility++;connection.background();}
   else {connection.foreground();resize();}
+  updatePasteContext();
 });
-window.addEventListener("pagehide", () => connection.background());
-window.addEventListener("pageshow", () => connection.foreground());
+window.addEventListener("pagehide", () => {pasteVisibility++;connection.background();updatePasteContext();});
+window.addEventListener("pageshow", () => {connection.foreground();updatePasteContext();});
 window.addEventListener("online", () => connection.online());
 window.addEventListener("offline", () => connection.offline());
 connection.start();

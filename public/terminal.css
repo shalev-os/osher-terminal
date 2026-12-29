@@ -818,3 +818,30 @@ main {
   #keys .mobile-navigation .key-row.mobile-quick-row button {min-height:44px}
   #keys[data-layer="console"] .console-back {min-height:44px;min-width:44px}
 }
+
+/* Review controls stay reachable on short displays and in high-contrast modes.
+   No control is stretched just to fill an empty row. */
+:is(#paste-dialog,#copy-dialog) {
+  scroll-padding-block-end:4.25rem;
+}
+:is(#paste-dialog,#copy-dialog) .paste-actions {
+  position:sticky;inset-block-end:0;z-index:2;
+  padding:.4rem 0 max(.2rem,env(safe-area-inset-bottom,0px));
+  background:var(--panel);border-block-start:1px solid var(--line);
+}
+#paste-target,#paste-normalization {margin:.2rem 0;overflow-wrap:anywhere}
+#paste-normalization:empty {display:none}
+#paste-review-target:not([hidden]) {border:1px solid var(--accent);color:var(--ink);font-weight:600}
+#paste-review-target[hidden] {display:none}
+:is(#paste-value,#copy-value,#diagnostics-value,#workspace-label):focus-visible {
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+#search-panel :focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+@media(pointer:coarse) {
+  #settings-dialog summary {min-height:44px}
+  #keys .mobile-navigation .key-row:nth-child(1) button {min-height:44px}
+}
+@media(forced-colors:active) {
+  :is(#paste-dialog,#copy-dialog) .paste-actions {background:Canvas;border-color:CanvasText}
+  #paste-review-target:not([hidden]) {color:ButtonText;border-color:ButtonText}
+}
