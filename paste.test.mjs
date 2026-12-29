@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { normalizeQuickKeys,quickKeyIds } from "./public/connection.mjs";
+import { normalizeQuickKeys,quickKeyIds,samePasteContext } from "./public/connection.mjs";
 
 // Run production browser functions with the surrounding browser context stubbed.
 const terminalSource = readFileSync(new URL("./public/terminal.mjs", import.meta.url), "utf8");
@@ -22,9 +22,9 @@ function fixture({ buffer = 0, hidden = false, state = 1, disabled = false, thro
   let dataHandler, insert, closes = 0;
   const frames = [];
   const context = {
-    TextEncoder, document: { hidden }, pasteButton: { disabled }, reportInput() {},
+    TextEncoder, document: { hidden }, pasteButton: { disabled }, reportInput() {}, pasteTargetMessage:()=>"",
     pasteValue: { value: "printf hello" }, pasteNote: { textContent: "" },
-    pasteDialog: { close() { closes++; } },
+    pasteDialog: { close() { closes++; } }, updatePasteContext() {},
     id: () => ({ addEventListener(_type, callback) { insert = callback; } }),
     connection: { socket: state === null ? undefined : { readyState: state, bufferedAmount: buffer, send(frame) {
       if (throws) throw new Error("socket closed");
@@ -74,12 +74,12 @@ test("async clipboard always previews; replacement, hidden and multiline never a
     let resolve, sent=[], reviews=[];
     const initial={};
     const ctx={
-      pasteButton:{disabled:false},pasteDialog:{open:false},connection:{socket:initial},document:{hidden:false},
-      navigator:{clipboard:{readText:()=>new Promise(r=>resolve=r)}},
+      pasteButton:{disabled:false,setAttribute(){},removeAttribute(){}},pasteDialog:{open:false},connection:{socket:initial},document:{hidden:false},
+      navigator:{clipboard:{readText:()=>new Promise(r=>resolve=r)}}, currentPasteContext:()=>({socket:initial}),
       insertPaste:text=>{sent.push(text);return null;},
-      reviewPaste:(text,note)=>reviews.push({text,note}),
+      reviewPaste:(text,note,target)=>reviews.push({text,note,target}),
     };
-    const begin=runInNewContext(between("let clipboardReading = false;", 'pasteButton.addEventListener("click", readClipboard);')+"\nreadClipboard",ctx);
+    const begin=runInNewContext(between("let clipboardReading = false,", 'pasteButton.addEventListener("click", readClipboard);')+"\nreadClipboard",ctx);
     const pending=begin();
     if(scenario==="replace")ctx.connection.socket={};
     if(scenario==="hidden")ctx.document.hidden=true;
@@ -88,7 +88,7 @@ test("async clipboard always previews; replacement, hidden and multiline never a
     resolve(text);await pending;
     assert.equal(sent.length,0,scenario);
     assert.equal(reviews.length,scenario==="draft"?0:1,scenario);
-    if(reviews.length)assert.equal(reviews[0].text,text,scenario);
+    if(reviews.length){assert.equal(reviews[0].text,text,scenario);assert.equal(reviews[0].target.socket,initial,"original context preserved across async read");}
   }
 });
 test("copy scrollback is explicit and only reads in-memory terminal rows", () => {
@@ -213,12 +213,12 @@ test("terminal native paste and drop paths review text and refuse files", () => 
 
 test("paste controls disable invalid/offline input, count normalized lines and label errors", () => {
   const attrs={},field={value:"a\r\nb\r\n",setAttribute(k,v){attrs[k]=v;}};
-  const count={textContent:""},insert={disabled:false};
+  const count={textContent:""},normalization={textContent:""},insert={disabled:false};
   const ctx={enc:new TextEncoder(),pasteValue:field,pasteInsert:insert,pasteButton:{disabled:false},
-    terminal:{modes:{bracketedPasteMode:true},options:{}},id:()=>count,textCount:s=>String(s.split("\n").length)+" lines"};
+    terminal:{modes:{bracketedPasteMode:true},options:{}},id:key=>key==="paste-count"?count:normalization,pasteTargetMessage:()=>"",textCount:s=>String(s.split("\n").length)+" lines"};
   const src=between("function updatePasteControls","function preparePaste")+between("function preparePaste","let pasteAttempt;")+"\nupdatePasteControls";
   const update=runInNewContext(src,ctx);
-  update();assert.equal(insert.disabled,false);assert.match(count.textContent,/2 lines/);
+  update();assert.equal(insert.disabled,false);assert.match(count.textContent,/2 lines/);assert.match(normalization.textContent,/trailing newlines/);
   ctx.pasteButton.disabled=true;update();assert.equal(insert.disabled,true);
   ctx.pasteButton.disabled=false;field.value="a\u202e";assert.match(update().message,/direction controls/);
   assert.equal(insert.disabled,true);assert.equal(attrs["aria-invalid"],"true");
@@ -242,7 +242,7 @@ test("scroll notice is coalesced per animation frame and skips hidden/unchanged 
   let writes=0,frames=[],visible=true,pressed;
   const latest={hidden:false,_text:"",set textContent(v){writes++;this._text=v;},get textContent(){return this._text;},setAttribute(){},addEventListener(_,fn){pressed=fn;}};
   const buffer={baseY:10,viewportY:4};
-  const ctx={document:{hidden:false,createElement:()=>latest,addEventListener(){}},terminalScreen:{append(){}},
+  const ctx={updatePasteContext(){},document:{hidden:false,createElement:()=>latest,addEventListener(){}},terminalScreen:{append(){}},
     requestAnimationFrame:fn=>frames.push(fn),
     terminal:{buffer:{active:buffer},onScroll(){},onWriteParsed(){},scrollToBottom(){buffer.viewportY=buffer.baseY;}}};
   const update=runInNewContext(between("const latestButton=document.createElement",'reconnectButton.addEventListener("click"')+"\nupdateScrollNotice",ctx);
@@ -315,7 +315,7 @@ test("clear and close paste actions preserve review boundary and return focus",(
   const button={disabled:false,focus(){focused++;},addEventListener(){}};
   const dialog={addEventListener:(name,fn)=>handlers[name]=fn};
   const ctx={pasteButton:button,readClipboard(){},pasteValue:field,pasteNote:{textContent:"old"},updatePasteControls(){updated++;return {};},
-    pasteDialog:dialog,id:key=>({addEventListener:(_,fn)=>handlers[key]=fn}),insertPaste(){sends++;}};
+    pasteDialog:dialog,pasteTarget:{},id:key=>({addEventListener:(_,fn)=>handlers[key]=fn}),insertPaste(){sends++;}};
   runInNewContext(between('pasteButton.addEventListener("click", readClipboard);','const terminalScreen=id("screen");')+
     between('pasteDialog.addEventListener("close", () => {','const keys = id("keys");'),ctx);
   handlers["paste-clear"]();assert.equal(field.value,"");assert.equal(focused,1);assert.equal(updated,1);assert.equal(sends,0);
@@ -361,8 +361,58 @@ test("local retry countdown is visible only while scheduled and no longer hides 
 
 test("foreground visibility change refits locally even without a resize observer event",()=>{
   let listener,calls=[];
-  const ctx={document:{hidden:false,addEventListener(_name,fn){listener=fn;}},connection:{background(){calls.push("background");},foreground(){calls.push("foreground");}},resize:()=>calls.push("fit")};
+  const ctx={pasteVisibility:0,updatePasteContext(){},document:{hidden:false,addEventListener(_name,fn){listener=fn;}},connection:{background(){calls.push("background");},foreground(){calls.push("foreground");}},resize:()=>calls.push("fit")};
   runInNewContext(between('document.addEventListener("visibilitychange", () => {','window.addEventListener("pagehide"'),ctx);
   ctx.document.hidden=true;listener();ctx.document.hidden=false;listener();
   assert.deepEqual(calls,["background","foreground","fit"]);
+});
+
+
+test("paste context changes never authorize stale reviewed text",()=>{
+  const socket={},target={socket,workspace:"1:2:@1",visibility:0,bracketed:true};
+  assert.equal(samePasteContext(target,{...target}),true);
+  for(const next of [null,{...target,socket:{}},{...target,workspace:"1:3:@2"},
+    {...target,visibility:1},{...target,bracketed:false}])assert.equal(samePasteContext(target,next),false);
+  const f=fixture();
+  f.context.pasteTargetMessage=()=>"Terminal changed; review current target.";
+  f.insert();assert.deepEqual(f.frames,[]);assert.equal(f.countCloses(),0);
+  assert.equal(f.context.pasteValue.value,"printf hello");
+  f.context.pasteTargetMessage=()=>"";
+  f.insert();assert.equal(f.frames.length,1);
+});
+test("selected terminal output now enters review rather than silently writing clipboard",()=>{
+  const reviews=[],copyNote={textContent:""};
+  const ctx={copyDialog:{open:false},copyWriting:false,terminal:{getSelection:()=>"FAKE_SECRET"},chooseText:(...args)=>reviews.push(args),copyNote,visibleTerminalText:()=>"visible"};
+  const run=runInNewContext(between("function copyFromTerminal()", 'copyButton.addEventListener("click",copyFromTerminal)')+"\ncopyFromTerminal",ctx);
+  run();assert.deepEqual(reviews,[["FAKE_SECRET",true]]);assert.match(copyNote.textContent,/Nothing is copied/);
+  ctx.terminal.getSelection=()=>"";
+  run();assert.deepEqual(reviews.at(-1),["visible",false]);
+});
+test("local redaction handles structured JSON, cookies, URI credentials and JWT shapes",()=>{
+  const redact=runInNewContext(between("function redactSensitiveText","function updateCopyControls")+"\nredactSensitiveText",{});
+  const sample='{"client_secret":"example escaped \\"secret\\""}\nCookie: session=EXAMPLE; other=VALUE\npostgres://demo:secret@localhost/local\neyJabcde.abcdefghi.jklmnopqr';
+  const result=redact(sample);
+  assert.equal(result.count,4);
+  assert.match(result.text,/"client_secret":"\[REDACTED\]"/);
+  assert.match(result.text,/Cookie: \[REDACTED\]/);
+  assert.match(result.text,/postgres:\/\/demo:\[REDACTED\]@localhost\/local/);
+  assert(!result.text.includes("eyJabcde"));
+  assert.equal(redact(result.text).count,0);
+});
+test("oversized paste input is rejected before normalization",()=>{
+  const prepare=runInNewContext(between("function preparePaste","let pasteAttempt;")+"\npreparePaste",{enc:new TextEncoder()});
+  assert.match(prepare("x".repeat(32769),true).message,/too long/);
+});
+
+
+test("second paste tap abandons stalled clipboard read without later replacing draft",async()=>{
+  let resolve, reviews=[];
+  const ctx={pasteButton:{disabled:false,setAttribute(){},removeAttribute(){}},pasteDialog:{open:false},currentPasteContext:()=>({}),
+    navigator:{clipboard:{readText:()=>new Promise(r=>resolve=r)}},reviewPaste:(value,note)=>reviews.push({value,note})};
+  const read=runInNewContext(between("let clipboardReading = false,", 'pasteButton.addEventListener("click", readClipboard);')+"\nreadClipboard",ctx);
+  const pending=read();
+  await read();
+  assert.equal(reviews.length,1);assert.equal(reviews[0].value,"");assert.match(reviews[0].note,/manually/);
+  resolve("late clipboard content");await pending;
+  assert.equal(reviews.length,1);
 });

@@ -385,6 +385,17 @@ try{
   })()`);
   assert.deepEqual({...paste,count:undefined},{prevented:true,open:true,value:"שלום",count:undefined});
   assert.match(paste.count,/8 UTF-8 bytes/);
+  // A shared tmux workspace can change while the review modal is open.
+  // Simulate observation through polling, not by sending real shell input.
+  const priorActive=tabs.find(item=>item.active).id;
+  const other=tabs.find(item=>!item.active).id;
+  tabs=tabs.map(item=>({...item,active:item.id===other}));
+  await eventually(()=>run("document.querySelector('#paste-insert').disabled && !document.querySelector('#paste-review-target').hidden"),"stale paste target blocked",180);
+  assert.equal(await run("document.querySelector('#paste-value').value"),"שלום");
+  await tap("#paste-review-target");
+  await eventually(()=>run("!document.querySelector('#paste-insert').disabled"),"explicit review authorizes observed current context");
+  tabs=tabs.map(item=>({...item,active:item.id===priorActive}));
+  await eventually(()=>run("document.querySelector('#paste-insert').disabled && !document.querySelector('#paste-review-target').hidden"),"return to prior workspace invalidates review again",180);
   await tap("#paste-clear");
   assert.equal(await run("document.getElementById('paste-insert').disabled"),true);
   await tap("#paste-cancel");

@@ -253,6 +253,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
   const desktop = document.createElement("div"), mobile = document.createElement("div");
   desktop.className = "desktop-keys"; mobile.className = "mobile-keys";
   const showLayer = (target, focus) => {
+    repeaters.forEach(repeat => repeat.stop());
     mods.shift=mods.ctrl=mods.alt=mods.fn=mods.cmd=false;
     root.dataset.layer = target;
     paint();
@@ -282,6 +283,7 @@ export function mountKeyboard(root, send, shortcuts={}) {
       const legend = document.createElement("span");
       legend.className = "key-legend";
       legend.textContent = face ? face[0] : item.label;
+      if(/[\u05d0-\u05ea]/u.test(item.label)) button.lang="he";
       button.dataset.legend = String(Math.min(4, Array.from(legend.textContent).length));
       if (item.label === "⌫" || item.label === "Del") {
         button.dataset.deleteKey = "";
@@ -415,7 +417,13 @@ export function setupWorkspaceTabs(doc = document, {
   const add = strip.querySelector("[data-workspace-add]");
   const status = strip.querySelector("[data-workspace-status]");
   let polling = false, supported = true, atLimit = false, fresh = false;
-  let epoch=0, wasReady=false, action = null, applying=false, buttons = new Map(), activeId;
+  let epoch=0, selectionRevision=0, wasReady=false, action = null, applying=false, buttons = new Map(), activeId;
+  let previousScope;
+  function pasteScope(){
+    if(!ready())return null;
+    if(!supported)return "single:"+epoch;
+    return fresh&&!action&&buttons.has(activeId)?[epoch,selectionRevision,activeId].join(":"):null;
+  }
   const labels=new Map();
   const staleNotice="Tabs need refreshing before changes.";
   const ready = () => state.dataset.ready === "true" && !doc.hidden;
@@ -431,6 +439,11 @@ export function setupWorkspaceTabs(doc = document, {
     add.setAttribute("aria-disabled",String(blocked || atLimit));
     add.title = !fresh ? "Refresh tabs before creating a new one" : atLimit ? "Tab limit reached" : "New tab";
     strip.setAttribute("aria-busy",String(!!action || polling));
+    const scope=pasteScope();
+    if(scope!==previousScope){
+      previousScope=scope;
+      doc.dispatchEvent?.(new Event("osher-workspace-context-change"));
+    }
   };
   async function fetchTabs(method="GET",suffix="",id) {
     const headers = method === "POST" ? {"X-Osher-Workspace":"1"} : {};
@@ -502,7 +515,10 @@ export function setupWorkspaceTabs(doc = document, {
         restore.focus({preventScroll:true});
       }
     }
-    if (activeId!==nextActive) next.get(nextActive)?.select.scrollIntoView?.({block:"nearest",inline:"nearest"});
+    if (activeId!==nextActive) {
+      selectionRevision++;
+      next.get(nextActive)?.select.scrollIntoView?.({block:"nearest",inline:"nearest"});
+    }
     activeId=nextActive;
     for(const id of labels.keys())if(!next.has(id))labels.delete(id);
     buttons = next;
@@ -607,6 +623,7 @@ export function setupWorkspaceTabs(doc = document, {
   repeat(poll,5000);
   observe();
   return {
+    pasteScope,
     labelSnapshot(){
       return ready()&&fresh&&!action&&buttons.has(activeId)?{id:activeId,epoch,label:labels.get(activeId)||""}:null;
     },
@@ -618,6 +635,13 @@ export function setupWorkspaceTabs(doc = document, {
       return true;
     }
   };
+}
+// Compare only observed local state. A remote workspace may change between
+// polls; this is not an atomic guarantee of the remote shell's target.
+export function samePasteContext(expected,current){
+  return !!expected && !!current && expected.socket===current.socket &&
+    expected.workspace===current.workspace && expected.visibility===current.visibility &&
+    expected.bracketed===current.bracketed;
 }
 export const workspaceTabs = typeof document !== "undefined" && typeof MutationObserver !== "undefined" ? setupWorkspaceTabs() : null;
 
