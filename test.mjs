@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel} from './public/connection.mjs';
+import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel,boundedWorkspaceRequest,createGeometrySync} from './public/connection.mjs';
 let clock=0, visible=true, online=true, serial=0, restores=0;
 const queue=new Map(), wires=[], statuses=[];
 const c=resilientConnection({
@@ -169,11 +169,11 @@ console.log("Phone keyboard symbols and arrows passed.");
     replaceChildren(...children){this.children=children;},
     focus(){this.focused=true;},scrollIntoView(){this.revealed=(this.revealed||0)+1;}
   });
-  const strip=create(), live=create(), list=create(), add=create(), status=create();
+  const strip=create(), live=create(), list=create(), add=create(), refresh=create(), status=create();
   const listeners=[];
   live.dataset.ready="true";
   strip.querySelector=selector=>({
-    "[data-workspace-list]":list,"[data-workspace-add]":add,"[data-workspace-status]":status
+    "[data-workspace-list]":list,"[data-workspace-add]":add,"[data-workspace-refresh]":refresh,"[data-workspace-status]":status
   })[selector];
   const target={hidden:false,activeElement:null,
     getElementById:id=>({"workspace-tabs":strip,state:live})[id],
@@ -291,7 +291,8 @@ console.log("Phone keyboard symbols and arrows passed.");
   assert.equal(strip.dataset.fresh,"false");
   assert.equal(add.attrs["aria-disabled"],"true");
   assert.equal(list.children[0].children[0].attrs["aria-disabled"],"true");
-  timer();requests[10].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.equal(refresh.hidden,false);refresh.listeners.click();assert.equal(requests[10].opts.method,"GET");requests[10].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.equal(refresh.hidden,true);
   assert.equal(strip.dataset.fresh,"true");
   assert.equal(add.attrs["aria-disabled"],"false");
   const currentTarget=tabController.labelSnapshot();
@@ -305,7 +306,14 @@ console.log("Phone keyboard symbols and arrows passed.");
   requests[12].resolve(ok({next:[tabs[0]]}));await tick();
   assert.equal(tabController.labelSnapshot().label,"");
   assert.equal(tabController.setActiveLabel(currentTarget,"Stale"),false);
-  console.log("Workspace validation, local labels, stale refresh, ambiguous mutations and disconnect races passed.");
+  timer();requests[13].resolve({ok:false,status:403});await tick();
+  assert.equal(strip.dataset.fresh,"false");assert.equal(refresh.hidden,true);
+  assert.match(status.textContent,/access denied/);
+  timer();assert.equal(requests.length,14,"authorization denial stops automatic workspace polling");
+  live.dataset.ready="false";listeners[0]();live.dataset.ready="true";listeners[0]();
+  requests[14].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.equal(strip.dataset.fresh,"true");assert.equal(status.hidden,true);
+  console.log("Workspace validation, local labels, explicit stale refresh, authorization stop, ambiguous mutations and disconnect races passed.");
 }
 
 {
@@ -568,4 +576,45 @@ console.log("Phone keyboard symbols and arrows passed.");
   c.start();wires[0].open();wires[0].data();visible=false;c.background();
   clock=10;visible=true;c.foreground();assert.equal(wires.length,1);assert.equal(c.socket,wires[0]);
   c.stop();console.log("Backward wall-clock change during suspend preserves established session.");
+}
+
+{
+  // The deadline covers both fetch and response-body parsing, even without
+  // AbortSignal.timeout or an AbortController on older browser runtimes.
+  let timer,cleared=0;
+  const manual={timeoutMs:12,makeController:()=>null,schedule(fn,ms){assert.equal(ms,12);timer=fn;return 1;},cancel(){cleared++;}};
+  let requestCount=0;
+  const pending=boundedWorkspaceRequest(()=>{requestCount++;return new Promise(()=>{});},"/workspace-tabs",{method:"GET"},manual);
+  timer();await assert.rejects(pending,/timed out/);
+  const body=boundedWorkspaceRequest(async()=>({ok:true,json:()=>new Promise(()=>{})}),"/workspace-tabs",{method:"GET"},manual);
+  timer();await assert.rejects(body,/timed out/);
+  const done=await boundedWorkspaceRequest(async()=>({ok:true,json:async()=>({tabs:[]})}),"/workspace-tabs",{method:"GET"},manual);
+  assert.deepEqual(done.payload,{tabs:[]});assert.equal(cleared,3);assert.equal(requestCount,1);
+  console.log("Bounded workspace request and body deadlines passed.");
+}
+{
+  const timers=new Map(),sent=[];let seq=0,busy=true,visible=true;
+  const sync=createGeometrySync({send:value=>{sent.push(JSON.parse(value));return busy?"busy":"sent";},
+    visible:()=>visible,schedule(fn,ms){timers.set(++seq,{fn,ms});return seq;},cancel(id){timers.delete(id);}});
+  function run(ms){const [[id,job]]=timers;assert.equal(job.ms,ms);timers.delete(id);job.fn();}
+  sync.markSent(80,24);sync.update(80,24);assert.equal(sent.length,0);
+  sync.update(-1,24);sync.update(80,1.2);sync.update(4097,24);assert.equal(sent.length,0);
+  sync.update(90,24);assert.equal(sync.pending,true);sync.update(90,24);assert.equal(sent.length,1);
+  run(100);run(250);run(500);assert.equal(sent.length,4);assert.equal(timers.size,0);
+  busy=false;sync.update(90,24);assert.equal(sync.pending,false);assert.equal(sent.length,5);
+  busy=true;sync.update(100,24);sync.update(110,25);assert.equal(timers.size,1);
+  visible=false;sync.suspend();assert.equal(timers.size,0);assert.equal(sync.pending,false);
+  busy=false;visible=true;sync.update(110,25);assert.deepEqual(sent.at(-1),{columns:110,rows:25});
+  sync.reset();assert.equal(timers.size,0);
+  console.log("Bounded geometry-only retry, coalescing, validation and suspension passed.");
+}
+{
+  let visible=true,online=true,wall=0,wire,status=[],stopped=0;
+  const c=resilientConnection({connect(cb){return wire={readyState:0,close(){this.readyState=3;},open(){this.readyState=1;cb.opened();},received(){return cb.received();}};},
+    visible:()=>visible,online:()=>online,now:()=>wall,status:(...args)=>status.push(args),restored(){},stopped(){stopped++;}});
+  c.start();wire.open();wire.received();visible=false;c.background();
+  // Browser can miss the offline event during OS suspension.
+  online=false;visible=true;wall+=15000;c.foreground();
+  assert.deepEqual(status.at(-1),["Offline",false]);assert.equal(c.socket,undefined);assert.equal(stopped,1);
+  c.stop();console.log("Missed offline event during background resume cannot leave false Live state.");
 }
