@@ -709,7 +709,7 @@ main {
   border-block-end:1.5px solid currentColor;
   transform:rotate(-45deg);
 }
-#settings-dialog details[open] summary::after {transform:rotate(45deg)}
+#settings-dialog details[open] > summary::after {transform:rotate(45deg)}
 #settings-dialog summary :is(strong,small) {display:block}
 #settings-dialog summary small {margin-top:.14rem}
 #settings-dialog summary:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
@@ -898,3 +898,6 @@ main {
 @media(pointer:coarse){#search-options summary{min-height:44px}}
 
 #search-toggle[aria-expanded="false"] .search-close-icon,#search-toggle[aria-expanded="true"] .search-open-icon{display:none}
+
+#settings-dialog .advanced-settings{display:grid;gap:.35rem;padding:0 .45rem .45rem}
+#settings-dialog .advanced-settings .settings-section{background:var(--panel)}
