@@ -313,7 +313,40 @@ console.log("Phone keyboard symbols and arrows passed.");
   live.dataset.ready="false";listeners[0]();live.dataset.ready="true";listeners[0]();
   requests[14].resolve(ok({next:[tabs[0]]}));await tick();
   assert.equal(strip.dataset.fresh,"true");assert.equal(status.hidden,true);
-  console.log("Workspace validation, local labels, explicit stale refresh, authorization stop, ambiguous mutations and disconnect races passed.");
+  // A disappearing previously verified endpoint must not authorize fallback.
+  timer();requests[15].resolve({ok:false,status:404});await tick();
+  assert.equal(tabController.pasteScope(),null);
+  assert.equal(strip.hidden,false);assert.equal(refresh.hidden,false);
+  assert.equal(add.attrs["aria-disabled"],"true");
+  assert.match(status.textContent,/refreshing/);
+  refresh.listeners.click();assert.equal(requests[16].opts.method,"GET");
+  requests[16].resolve(ok({next:[tabs[0]]}));await tick();
+  assert.notEqual(tabController.pasteScope(),null);
+  // Previously established workspace capability persists across transport epochs.
+  live.dataset.ready="false";listeners[0]();live.dataset.ready="true";
+  assert.equal(tabController.pasteScope(),null,"old epoch is unavailable before observer runs");
+  listeners[0]();requests[17].resolve({ok:false,status:404});await tick();
+  assert.equal(tabController.pasteScope(),null);assert.equal(refresh.hidden,false);
+  console.log("Workspace validation, local labels, explicit stale refresh, authorization stop, ambiguous mutations, absent-endpoint downgrade prevention and disconnect races passed.");
+
+  // Initial absent endpoint is a legitimate single-session compatibility mode.
+  const singleStrip=create(), singleState=create(), singleList=create(), singleAdd=create(), singleRefresh=create(), singleStatus=create();
+  singleState.dataset.ready="true";
+  singleStrip.querySelector=selector=>({"[data-workspace-list]":singleList,"[data-workspace-add]":singleAdd,"[data-workspace-refresh]":singleRefresh,"[data-workspace-status]":singleStatus})[selector];
+  const singleRequests=[];let singleObserve,singleTimer;
+  const single=setupWorkspaceTabs({hidden:false,activeElement:null,getElementById:id=>({"workspace-tabs":singleStrip,state:singleState})[id],createElement:create,addEventListener(){}},{
+    Observer:class{constructor(cb){singleObserve=cb;}observe(){}},repeat:cb=>{singleTimer=cb;},request:(url,opts)=>new Promise(resolve=>singleRequests.push({url,opts,resolve}))
+  });
+  singleRequests[0].resolve({ok:false,status:404});await tick();
+  assert.match(single.pasteScope(),/^single:/);assert.equal(singleStrip.hidden,true);
+  singleTimer();assert.equal(singleRequests.length,1,"no repeated polling in genuine single-session mode");
+  singleState.dataset.ready="false";singleObserve();singleState.dataset.ready="true";
+  assert.equal(single.pasteScope(),null,"reconnect cannot reuse fallback before observer");
+  singleObserve();assert.equal(singleRequests.length,2,"new transport re-probes workspace endpoint");
+  assert.equal(single.pasteScope(),null);
+  singleRequests[1].resolve(ok());await tick();
+  assert.equal(singleStrip.hidden,false);assert.notEqual(single.pasteScope(),null);assert(!single.pasteScope().startsWith("single:"));
+  console.log("Single-session compatibility re-probes on reconnect without replay or stale input authorization.");
 }
 
 {
