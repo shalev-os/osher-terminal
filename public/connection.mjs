@@ -476,6 +476,11 @@ export function compareTerminalPreferences(current,next){
   return portableFields.filter(key=>JSON.stringify(current[key])!==JSON.stringify(next[key]))
     .map(key=>({key,before:current[key],after:next[key]}));
 }
+export function normalizeLocalSearch(value){
+  if(typeof value!=="string"||value.length<1||value.length>256||!value.trim()||
+     /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value))return null;
+  return value;
+}
 export function normalizeWorkspaceLabel(value) {
   if(typeof value!=="string")return null;
   const label=value.trim();
@@ -763,22 +768,39 @@ export function samePasteContext(expected,current){
 export const workspaceTabs = typeof document !== "undefined" && typeof MutationObserver !== "undefined" ? setupWorkspaceTabs() : null;
 
 export function createConnectionDiagnostics(now=Date.now) {
-  let phase="Not connected",ready=false,attempts=0,interruptions=0,connectedAt=null,lastTransition=now();
+  let phase="Not connected",ready=false,attempts=0,interruptions=0,connectedAt=null,lastTransition=now(),lastOutputAt=null,attemptAt=null,firstOutputDelay=null;
   return {
     record(text,nextReady) {
       if(text===phase && nextReady===ready)return;
       const at=now();
-      if(text==="Connecting…")attempts++;
+      if(text==="Connecting…"){attempts++;attemptAt=at;lastOutputAt=null;firstOutputDelay=null;}
       if(nextReady&&!ready)connectedAt=at;
-      if(!nextReady&&ready){interruptions++;connectedAt=null;}
+      if(!nextReady&&ready){interruptions++;connectedAt=null;lastOutputAt=null;}
       phase=text;ready=nextReady;lastTransition=at;
+    },
+    output(){
+      if(!ready)return;
+      const at=now();lastOutputAt=at;
+      if(firstOutputDelay===null&&attemptAt!==null)firstOutputDelay=Math.max(0,at-attemptAt);
     },
     snapshot() {
       const at=now();
       return {phase,ready,attempts,interruptions,connectedSeconds:ready&&connectedAt!==null?Math.max(0,Math.floor((at-connectedAt)/1000)):null,
-        transition: new Date(lastTransition).toISOString(),captured:new Date(at).toISOString()};
+        transition: new Date(lastTransition).toISOString(),captured:new Date(at).toISOString(),
+        lastOutputSeconds:ready&&lastOutputAt!==null?Math.max(0,Math.floor((at-lastOutputAt)/1000)):null,
+        firstOutputDelay:ready?firstOutputDelay:null};
     }
   };
+}
+export function terminalConnectionGuidance(phase,online,tabsFresh){
+  if(!online||phase==="Offline")return "Browser is offline. Check your network; no terminal input is queued.";
+  if(phase==="Reload to sign in"||phase==="Reload to reconnect")return "Use Reconnect to follow the normal sign-in flow. Authorization is never bypassed.";
+  if(phase==="Render limit reached")return "Local renderer stopped after excessive output. Reconnect manually when ready; no input will be replayed.";
+  if(phase==="Session closed"||phase==="Reconnect needed")return "Session is not connected. Use Reconnect to try again; no input is replayed.";
+  if(phase==="Connecting…"||phase==="Opening terminal…"||phase==="Reconnecting…")return "Waiting for connection and terminal output. Do not send input until Live.";
+  if(phase==="Connected"&&!tabsFresh)return "Terminal is connected, but workspace state is not verified. Refresh tabs before changing them.";
+  if(phase==="Connected")return "Connected. A silent shell does not necessarily indicate a network failure.";
+  return "Connection state is not confirmed yet.";
 }
 export function safeDiagnosticsText(snapshot,{online,rows,columns,theme,tabsFresh,renderQueue,geometryPending}) {
   return [
@@ -789,6 +811,8 @@ export function safeDiagnosticsText(snapshot,{online,rows,columns,theme,tabsFres
     "Connection attempts this page: "+snapshot.attempts,
     "Interruptions this page: "+snapshot.interruptions,
     "Connected seconds: "+(snapshot.connectedSeconds??"Not connected"),
+    ...(Number.isSafeInteger(snapshot.lastOutputSeconds)?["Seconds since last terminal output: "+snapshot.lastOutputSeconds]:[]),
+    ...(Number.isSafeInteger(snapshot.firstOutputDelay)?["Time to first output (ms): "+snapshot.firstOutputDelay]:[]),
     "Last state change (UTC): "+snapshot.transition,
     "Geometry: "+columns+" × "+rows,
     "Theme: "+theme,

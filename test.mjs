@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel,boundedWorkspaceRequest,createGeometrySync,serializeTerminalPreferences,parseTerminalPreferences,compareTerminalPreferences} from './public/connection.mjs';
+import {resilientConnection,setupWorkspaceTabs,validateWorkspaceSnapshot,terminalKeyBytes,createConnectionDiagnostics,safeDiagnosticsText,createOrderedRenderer,normalizeQuickKeys,quickKeyIds,normalizeWorkspaceLabel,boundedWorkspaceRequest,createGeometrySync,serializeTerminalPreferences,parseTerminalPreferences,compareTerminalPreferences,normalizeLocalSearch,terminalConnectionGuidance} from './public/connection.mjs';
 let clock=0, visible=true, online=true, serial=0, restores=0;
 const queue=new Map(), wires=[], statuses=[];
 const c=resilientConnection({
@@ -422,12 +422,14 @@ console.log("Phone keyboard symbols and arrows passed.");
   let now=1000;
   const tracker=createConnectionDiagnostics(()=>now);
   tracker.record("Connecting…",false);tracker.record("Connecting…",false);
-  now=2000;tracker.record("Connected",true);
+  now=2000;tracker.record("Connected",true);tracker.output();
   now=7500;assert.equal(tracker.snapshot().connectedSeconds,5);
+  assert.equal(tracker.snapshot().lastOutputSeconds,5);assert.equal(tracker.snapshot().firstOutputDelay,1000);
+  tracker.output();assert.equal(tracker.snapshot().lastOutputSeconds,0);
   tracker.record("Reconnecting…",false);
   now=8000;tracker.record("Connecting…",false);
   const snapshot=tracker.snapshot();
-  assert.equal(snapshot.attempts,2);assert.equal(snapshot.interruptions,1);assert.equal(snapshot.connectedSeconds,null);
+  assert.equal(snapshot.attempts,2);assert.equal(snapshot.interruptions,1);assert.equal(snapshot.connectedSeconds,null);assert.equal(snapshot.lastOutputSeconds,null);assert.equal(snapshot.firstOutputDelay,null);
   const output=safeDiagnosticsText(snapshot,{online:true,rows:24,columns:80,theme:"dark",tabsFresh:false});
   assert.match(output,/Geometry: 80 × 24/);assert.match(output,/Workspace list: Not verified/);
   assert(!/token|secret|http|username|command output/i.test(output));
@@ -631,3 +633,11 @@ console.log("Phone keyboard symbols and arrows passed.");
  assert.deepEqual(compareTerminalPreferences(profile,{...profile,language:"en",fontSize:21}).map(c=>c.key),["language","fontSize"]);
 }
 console.log("Versioned portable UI preferences validate exactly, reject extra/unknown fields, and compare without terminal content.");
+
+assert.equal(normalizeLocalSearch("שלום"),"שלום");assert.equal(normalizeLocalSearch(" x ")," x ");
+for(const invalid of [""," ","x\ny","x\r","x\u202ey","x".repeat(257),null])assert.equal(normalizeLocalSearch(invalid),null);
+assert.match(terminalConnectionGuidance("Reload to sign in",true,false),/normal sign-in/);
+assert.match(terminalConnectionGuidance("Connected",true,false),/not verified/);
+assert.match(terminalConnectionGuidance("Connected",false,true),/offline/);
+assert.match(terminalConnectionGuidance("Render limit reached",true,false),/no input will be replayed/);
+console.log("Local selected-text search bounds and connection guidance passed.");

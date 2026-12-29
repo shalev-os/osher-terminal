@@ -1157,6 +1157,17 @@ main {
 
 #preferences-file{min-width:0;max-width:100%;width:100%;font:inherit}
 #preferences-file::file-selector-button{min-height:44px;border:1px solid var(--control);border-radius:.45rem;background:var(--panel);color:var(--ink);margin-inline-end:.35rem}
+
+/* Deliberately opaque local privacy veil, never a session lock. */
+#privacy-dialog{
+ width:min(29rem,calc(100vw - 1.5rem));padding:1rem;
+ border:1px solid var(--control);border-radius:.8rem;background:var(--panel);color:var(--ink);
+}
+#privacy-dialog::backdrop{background:#111827}
+#privacy-dialog button{min-height:44px;min-width:44px;padding:.5rem .8rem}
+#privacy-dialog p{line-height:1.45}
+#privacy-dialog h2{margin-top:0}
+@media(forced-colors:active){#privacy-dialog::backdrop{background:Canvas}}
 </style><style>
   .terminal-window:has(#workspace-tabs:not([hidden])){--workspace-track-height:30px;--workspace-pill-height:24px;grid-template-rows:var(--workspace-track-height) auto minmax(0,1fr)}
   .terminal-window-bar:has(#workspace-tabs:not([hidden])){display:flex;align-items:center;min-width:0;gap:4px;box-shadow:none}

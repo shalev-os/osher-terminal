@@ -74,7 +74,7 @@ test("async clipboard always previews; replacement, hidden and multiline never a
     let resolve, sent=[], reviews=[];
     const initial={};
     const ctx={
-      pasteButton:{disabled:false,setAttribute(){},removeAttribute(){}},pasteDialog:{open:false},connection:{socket:initial},document:{hidden:false},
+      privacyActive:false,pasteButton:{disabled:false,setAttribute(){},removeAttribute(){}},pasteDialog:{open:false},connection:{socket:initial},document:{hidden:false},
       navigator:{clipboard:{readText:()=>new Promise(r=>resolve=r)}}, currentPasteContext:()=>({socket:initial}),
       insertPaste:text=>{sent.push(text);return null;},
       reviewPaste:(text,note,target)=>reviews.push({text,note,target}),
@@ -194,7 +194,7 @@ test("explicit local text save creates one downloadable text Blob and revokes it
 test("terminal native paste and drop paths review text and refuse files", () => {
   const handlers={},reviews=[];
   const surface={addEventListener:(name,fn,capture)=>{handlers[name]={fn,capture};}};
-  const ctx={id:()=>surface,pasteDialog:{open:false},reviewPaste:(value,reason)=>reviews.push({value,reason})};
+  const ctx={privacyActive:false,id:()=>surface,pasteDialog:{open:false},reviewPaste:(value,reason)=>reviews.push({value,reason})};
   runInNewContext(between('const terminalScreen=id("screen");','id("paste-cancel").addEventListener'),ctx);
   let prevented=0,stopped=0;
   const event={preventDefault(){prevented++;},stopImmediatePropagation(){stopped++;}};
@@ -207,6 +207,8 @@ test("terminal native paste and drop paths review text and refuse files", () => 
   ctx.pasteDialog.open=true;handlers.paste.fn({...event,clipboardData:{getData:()=> "replace"}});
   assert.equal(reviews.length,3,"open reviewed draft preserved");
   assert.equal(prevented,4);assert.equal(stopped,4);
+  ctx.pasteDialog.open=false;ctx.privacyActive=true;handlers.paste.fn({...event,clipboardData:{getData:()=>{throw Error("must not read concealed clipboard");}}});
+  assert.equal(reviews.length,3);
 });
 
 test("paste controls disable invalid/offline input, count normalized lines and label errors", () => {
@@ -263,7 +265,7 @@ test("ResizeObserver coalesces multiple changes and skips a now-hidden page", ()
 test("copy attempts are single-flight; stale asynchronous completion does not overwrite an edited draft",async()=>{
   let click,close,finish,writes=0,focus=0;
   const field={value:"original",selectionStart:0,selectionEnd:0,focus(){},setSelectionRange(){}};
-  const ctx={copyValue:field,copyNote:{textContent:"initial"},copyRevision:0,copyWriting:false,redactionUndo:null,
+  const ctx={copyValue:field,copyNote:{textContent:"initial"},copyRevision:0,copyWriting:false,redactionUndo:null,copySearchTerm:null,
     copyConfirm:{addEventListener(_,fn){click=fn;}},copyDialog:{open:true,addEventListener(_,fn){close=fn;},close(){}},
     copyButton:{focus(){focus++;}},updateCopyControls(){},id:()=>({addEventListener(){}}),
     navigator:{clipboard:{writeText(){writes++;return new Promise(resolve=>finish=resolve);}}}};
@@ -288,7 +290,7 @@ test("scrollback navigation buttons only move the local viewport and close setti
   const handlers={},calls=[];
   const ctx={id:key=>({addEventListener:(_,fn)=>handlers[key]=fn}),settingsDialog:{close:()=>calls.push("close")},
     terminal:{scrollToTop:()=>calls.push("top"),scrollPages:n=>calls.push(n),scrollToBottom:()=>calls.push("latest")}};
-  runInNewContext(between('for(const [control,scroll]','let labelTarget=null;'),ctx);
+  runInNewContext(between('for(const [control,scroll]','const privacyDialog='),ctx);
   for(const name of ["scroll-top","scroll-page-up","scroll-page-down","scroll-bottom"])handlers[name]();
   assert.deepEqual(calls,["close","top","close",-1,"close",1,"close","latest"]);
 });
@@ -311,13 +313,15 @@ test("clear and close paste actions preserve review boundary and return focus",(
   const handlers={};let focused=0,updated=0,sends=0;
   const field={value:"draft",focus(){focused++;},addEventListener(){}};
   const button={disabled:false,focus(){focused++;},addEventListener(){}};
-  const dialog={addEventListener:(name,fn)=>handlers[name]=fn};
-  const ctx={pasteButton:button,readClipboard(){},pasteValue:field,pasteNote:{textContent:"old"},updatePasteControls(){updated++;return {};},
+  const dialog={addEventListener:(name,fn)=>handlers[name]=fn,contains:()=>false};
+  const document={body:{},activeElement:button};
+  const ctx={document,pasteButton:button,readClipboard(){},pasteValue:field,pasteNote:{textContent:"old"},updatePasteControls(){updated++;return {};},
     pasteDialog:dialog,pasteTarget:{},id:key=>({addEventListener:(_,fn)=>handlers[key]=fn}),insertPaste(){sends++;}};
   runInNewContext(between('pasteButton.addEventListener("click", readClipboard);','const terminalScreen=id("screen");')+
     between('pasteDialog.addEventListener("close", () => {','const keys = id("keys");'),ctx);
   handlers["paste-clear"]();assert.equal(field.value,"");assert.equal(focused,1);assert.equal(updated,1);assert.equal(sends,0);
   field.value="new";handlers.close();assert.equal(field.value,"");assert.equal(focused,2);assert.equal(sends,0);
+  document.activeElement={};field.value="next";handlers.close();assert.equal(field.value,"");assert.equal(focused,2);
 });
 test("diagnostic copy writes only the local prepared snapshot and provides selection fallback",async()=>{
   const handlers={};let selected=0,writes=0;
@@ -381,11 +385,12 @@ test("paste context changes never authorize stale reviewed text",()=>{
 });
 test("selected terminal output now enters review rather than silently writing clipboard",()=>{
   const reviews=[],copyNote={textContent:""};
-  const ctx={copyDialog:{open:false},copyWriting:false,terminal:{getSelection:()=>"FAKE_SECRET"},chooseText:(...args)=>reviews.push(args),copyNote,visibleTerminalText:()=>"visible"};
+  const ctx={privacyActive:false,copyDialog:{open:false},copyWriting:false,terminal:{getSelection:()=>"FAKE_SECRET"},chooseText:(...args)=>reviews.push(args),copyNote,visibleTerminalText:()=>"visible"};
   const run=runInNewContext(between("function copyFromTerminal()", 'copyButton.addEventListener("click",copyFromTerminal)')+"\ncopyFromTerminal",ctx);
   run();assert.deepEqual(reviews,[["FAKE_SECRET",true]]);assert.match(copyNote.textContent,/Nothing is copied/);
   ctx.terminal.getSelection=()=>"";
   run();assert.deepEqual(reviews.at(-1),["visible",false]);
+  ctx.privacyActive=true;run();assert.equal(reviews.length,2);
 });
 test("local redaction handles structured JSON, cookies, URI credentials and JWT shapes",()=>{
   const redact=runInNewContext(between("function redactSensitiveText","function updateCopyControls")+"\nredactSensitiveText",{});
@@ -406,7 +411,7 @@ test("oversized paste input is rejected before normalization",()=>{
 
 test("second paste tap abandons stalled clipboard read without later replacing draft",async()=>{
   let resolve, reviews=[];
-  const ctx={pasteButton:{disabled:false,setAttribute(){},removeAttribute(){}},pasteDialog:{open:false},currentPasteContext:()=>({}),
+  const ctx={privacyActive:false,pasteButton:{disabled:false,setAttribute(){},removeAttribute(){}},pasteDialog:{open:false},currentPasteContext:()=>({}),
     navigator:{clipboard:{readText:()=>new Promise(r=>resolve=r)}},reviewPaste:(value,note)=>reviews.push({value,note})};
   const read=runInNewContext(between("let clipboardReading = false,", 'pasteButton.addEventListener("click", readClipboard);')+"\nreadClipboard",ctx);
   const pending=read();
@@ -414,4 +419,12 @@ test("second paste tap abandons stalled clipboard read without later replacing d
   assert.equal(reviews.length,1);assert.equal(reviews[0].value,"");assert.match(reviews[0].note,/manually/);
   resolve("late clipboard content");await pending;
   assert.equal(reviews.length,1);
+});
+
+test("concealment prevents terminal data frames but not local geometry synchronization",()=>{
+ const frames=[],socket={readyState:1,bufferedAmount:0,send:bytes=>frames.push(new TextDecoder().decode(bytes))};
+ const ctx={connection:{socket},enc:new TextEncoder(),document:{hidden:false}};
+ const api=runInNewContext(between("let privacyActive=false;", "const geometrySync=")+"\n({send,conceal(){privacyActive=true;}})",{...ctx,sendFrame:(wire,data,hidden)=>{if(hidden||wire.readyState!==1)return "stopped";wire.send(data);return "sent";}});
+ api.conceal();assert.equal(api.send("0","synthetic"),"concealed");assert.deepEqual(frames,[]);
+ api.send("1",'{"columns":80,"rows":24}');assert.deepEqual(frames,['1{"columns":80,"rows":24}']);
 });
