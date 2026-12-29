@@ -1,4 +1,4 @@
-import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext } from "./connection.mjs";
+import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext, createGeometrySync } from "./connection.mjs";
 import { Terminal } from "/vendor/xterm.mjs";
 import { FitAddon } from "/vendor/addon-fit.mjs";
 import { SearchAddon } from "/vendor/addon-search.mjs";
@@ -381,11 +381,11 @@ function sendFrame(socket, frame, hidden) {
   return "sent";
 }
 const send = (type, data) => sendFrame(connection.socket, enc.encode(type + data), document.hidden);
-let sentGeometry;
+const geometrySync=createGeometrySync({send:geometry=>send("1",geometry),visible:()=>!document.hidden});
 const resize = () => {
+  if(document.hidden)return;
   fit.fit();
-  const geometry = JSON.stringify({columns:terminal.cols, rows:terminal.rows});
-  if (geometry !== sentGeometry && send("1", geometry) === "sent") sentGeometry = geometry;
+  geometrySync.update(terminal.cols,terminal.rows);
 };
 const settingsButton = id("settings-button");
 const settingsDialog = document.createElement("dialog");
@@ -401,7 +401,7 @@ settingsDialog.innerHTML = `
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing, cursor, and scrollback</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><div class="setting-row"><label for="setting-cursor">Cursor shape</label><select id="setting-cursor"><option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option></select></div><div class="setting-row"><label for="setting-scrollback">Scrollback lines</label><select id="setting-scrollback" aria-describedby="scrollback-hint"><option value="500">500</option><option value="1500">1,500</option><option value="3000">3,000</option><option value="5000">5,000</option></select></div><small id="scrollback-hint">Reducing this limit discards the oldest lines from this browser’s terminal history.</small></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div><div class="quick-setting"><strong>Mobile quick keys</strong><small>Toggle or reorder fixed terminal keys on this device.</small><div id="quick-key-settings" role="group" aria-label="Mobile quick key order"></div></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19"/></svg><span><strong>Accessibility &amp; navigation</strong><small>Contrast, screen reader, and scrollback controls</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-reader">Screen reader support</label><input type="checkbox" id="setting-reader"></div><div class="setting-row"><label for="setting-contrast">Text contrast</label><select id="setting-contrast"><option value="1">Original colors</option><option value="4.5">Enhanced (4.5:1)</option><option value="7">High (7:1)</option></select></div><small>These options affect this browser only.</small><div class="operator-grid" role="group" aria-label="Local scrollback navigation"><button type="button" id="scroll-top">Top</button><button type="button" id="scroll-page-up">Page up</button><button type="button" id="scroll-page-down">Page down</button><button type="button" id="scroll-bottom">Latest</button></div><div class="quick-setting"><strong>Local workspace label</strong><small>For the verified active tab only; cleared when this page loses connection or is hidden.</small><label for="workspace-label">Label (24 characters)</label><input id="workspace-label" maxlength="24" autocomplete="off" spellcheck="false" autocorrect="off"><div class="operator-grid"><button type="button" id="workspace-label-apply">Apply label</button><button type="button" id="workspace-label-reset">Reset label</button></div><small id="workspace-label-note" role="status"></small></div></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span><strong>Connection diagnostics</strong><small>Session state and geometry, without terminal contents</small></span></summary><div class="settings-fields"><small>Local snapshot only; no commands, output, address, tokens or account details.</small><textarea id="diagnostics-value" readonly rows="8" aria-label="Local connection diagnostics" spellcheck="false" autocorrect="off" autocomplete="off"></textarea><div class="operator-grid"><button type="button" id="diagnostics-refresh">Refresh</button><button type="button" id="diagnostics-copy">Copy diagnostics</button></div><small id="diagnostics-note" role="status"></small></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span><strong>Connection diagnostics</strong><small>Session state and geometry, without terminal contents</small></span></summary><div class="settings-fields"><small>Local snapshot only; no commands, output, address, tokens or account details.</small><textarea id="diagnostics-value" readonly rows="8" aria-label="Local connection diagnostics" spellcheck="false" autocorrect="off" autocomplete="off"></textarea><div class="operator-grid"><button type="button" id="diagnostics-refresh">Refresh</button><button type="button" id="diagnostics-copy">Copy diagnostics</button><button type="button" id="diagnostics-save">Save diagnostics</button></div><small id="diagnostics-note" role="status"></small></div></details>
     <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
     <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
   </form>
@@ -608,7 +608,7 @@ pasteButton.before(copyButton);
 const copyDialog = document.createElement("dialog");
 copyDialog.id = "copy-dialog";
 copyDialog.setAttribute("aria-labelledby","copy-heading");
-copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-redact">Preview redaction</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-save">Save .txt</button><button type="button" id="copy-close">Done</button></div>';
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-visible">Visible text</button><button type="button" id="copy-clear">Clear draft</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-redact">Preview redaction</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-save">Save .txt</button><button type="button" id="copy-close">Done</button></div>';
 document.querySelector("main").append(copyDialog);
 const copyValue = id("copy-value");
 const copyNote = id("copy-note");
@@ -658,7 +658,7 @@ function redactSensitiveText(value) {
   return {text,count};
 }
 function updateCopyControls() {
-  copyConfirm.disabled = copySave.disabled = id("copy-redact").disabled = !copyValue.value || copyWriting;
+  copyConfirm.disabled = copySave.disabled = id("copy-redact").disabled = id("copy-clear").disabled = !copyValue.value || copyWriting;
   id("copy-redact-undo").hidden=!redactionUndo;
   id("copy-redact-undo").disabled=copyWriting;
   id("copy-count").textContent=textCount(selectedText(copyValue));
@@ -666,12 +666,12 @@ function updateCopyControls() {
 function localTextFilename(now=new Date()) {
   return "osher-terminal-" + now.toISOString().replace(/[:.]/g,"-") + ".txt";
 }
-function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTimeout}={}) {
+function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTimeout,filename}={}) {
   if (!value) return false;
   const href=urls.createObjectURL(new Blob([value],{type:"text/plain;charset=utf-8"}));
   const link=doc.createElement("a");
   try {
-    link.href=href;link.download=localTextFilename(now);link.rel="noopener";doc.body.append(link);link.click();
+    link.href=href;link.download=filename||localTextFilename(now);link.rel="noopener";doc.body.append(link);link.click();
   } finally { link.remove();delay(()=>urls.revokeObjectURL(href),1000); }
   return true;
 }
@@ -716,6 +716,14 @@ id("copy-scrollback").addEventListener("click", () => {
   copyRevision++;redactionUndo=null;updateCopyControls();
   copyNote.textContent = "Loaded local scrollback. Review potentially sensitive output before copying.";
   copyValue.setSelectionRange(0, 0);
+});
+id("copy-visible").addEventListener("click",()=>{
+  copyValue.value=visibleTerminalText(false);copyRevision++;redactionUndo=null;updateCopyControls();
+  copyValue.setSelectionRange(0,0);copyNote.textContent="Loaded currently visible terminal text. Review before copying.";
+});
+id("copy-clear").addEventListener("click",()=>{
+  copyValue.value="";copyRevision++;redactionUndo=null;updateCopyControls();copyValue.focus({preventScroll:true});
+  copyNote.textContent="Local copy draft cleared. Terminal contents are unchanged.";
 });
 id("copy-select-all").addEventListener("click",() => {
   copyValue.focus({preventScroll:true});
@@ -993,7 +1001,7 @@ const diagnostics=createConnectionDiagnostics();
 function refreshDiagnostics() {
   const value=safeDiagnosticsText(diagnostics.snapshot(),{
     online:navigator.onLine,rows:terminal.rows,columns:terminal.cols,theme:resolvedTheme(appearance.theme),
-    tabsFresh:id("workspace-tabs").dataset.fresh==="true",
+    tabsFresh:id("workspace-tabs").dataset.fresh==="true",renderQueue:renderer.stats,geometryPending:geometrySync.pending,
   });
   id("diagnostics-value").value=value;id("diagnostics-note").textContent="";
   return value;
@@ -1003,6 +1011,13 @@ id("diagnostics-copy").addEventListener("click",async()=>{
   const value=refreshDiagnostics();
   try {await navigator.clipboard.writeText(value);if(settingsDialog.open)id("diagnostics-note").textContent="Local diagnostics copied.";}
   catch{if(settingsDialog.open){id("diagnostics-value").select();id("diagnostics-note").textContent="Use the selection menu to copy this snapshot.";}}
+});
+id("diagnostics-save").addEventListener("click",()=>{
+  const value=refreshDiagnostics();
+  try {
+    if(saveLocalText(value,{filename:"osher-terminal-diagnostics-"+new Date().toISOString().replace(/[:.]/g,"-")+".txt"}))
+      id("diagnostics-note").textContent="Local diagnostics download requested.";
+  } catch {id("diagnostics-note").textContent="This browser could not save the snapshot. Use Copy instead.";}
 });
 const reconnectButton = id("reconnect");
 const retryCountdown=document.createElement("output");
@@ -1053,6 +1068,7 @@ const connection = resilientConnection({
     id("state").dataset.ready = String(ready);
     id("state").dataset.offline = String(text === "Offline");
     keyboard.setReady(ready);
+    if(!ready)geometrySync.reset();
     pasteButton.disabled = !ready;
     if(pasteDialog.open)updatePasteContext();
     reloadForAccess = reload;
@@ -1063,10 +1079,10 @@ const connection = resilientConnection({
   restored(socket) {
     rendererOverloaded=false;renderer.start();
     fit.fit();
-    sentGeometry = JSON.stringify({columns:terminal.cols,rows:terminal.rows});
     socket.send(enc.encode(JSON.stringify({AuthToken:"",columns:terminal.cols,rows:terminal.rows})));
+    geometrySync.markSent(terminal.cols,terminal.rows);
   },
-  stopped() { renderer.stop(); },
+  stopped() { geometrySync.reset();renderer.stop(); },
   connect(callbacks) {
     const uri = new URL("/ws", location.href);
     uri.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -1226,11 +1242,11 @@ reconnectButton.addEventListener("click", () => {
   else connection.manual();
 });
 document.addEventListener("visibilitychange", () => {
-  if(document.hidden){pasteVisibility++;connection.background();}
+  if(document.hidden){pasteVisibility++;geometrySync.suspend();connection.background();}
   else {connection.foreground();resize();}
   updatePasteContext();
 });
-window.addEventListener("pagehide", () => {pasteVisibility++;connection.background();updatePasteContext();});
+window.addEventListener("pagehide", () => {pasteVisibility++;geometrySync.suspend();connection.background();updatePasteContext();});
 window.addEventListener("pageshow", () => {connection.foreground();updatePasteContext();});
 window.addEventListener("online", () => connection.online());
 window.addEventListener("offline", () => connection.offline());

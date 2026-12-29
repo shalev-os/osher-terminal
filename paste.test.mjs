@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { normalizeQuickKeys,quickKeyIds,samePasteContext } from "./public/connection.mjs";
+import { normalizeQuickKeys,quickKeyIds,samePasteContext,createGeometrySync } from "./public/connection.mjs";
 
 // Run production browser functions with the surrounding browser context stubbed.
 const terminalSource = readFileSync(new URL("./public/terminal.mjs", import.meta.url), "utf8");
@@ -22,7 +22,7 @@ function fixture({ buffer = 0, hidden = false, state = 1, disabled = false, thro
   let dataHandler, insert, closes = 0;
   const frames = [];
   const context = {
-    TextEncoder, document: { hidden }, pasteButton: { disabled }, reportInput() {}, pasteTargetMessage:()=>"",
+    TextEncoder, createGeometrySync, document: { hidden }, pasteButton: { disabled }, reportInput() {}, pasteTargetMessage:()=>"",
     pasteValue: { value: "printf hello" }, pasteNote: { textContent: "" },
     pasteDialog: { close() { closes++; } }, updatePasteContext() {},
     id: () => ({ addEventListener(_type, callback) { insert = callback; } }),
@@ -100,16 +100,14 @@ test("copy scrollback is explicit and only reads in-memory terminal rows", () =>
   assert.equal(read(),"onscreen\nlast");
   assert.equal(read(true),"olderwrapped\nonscreen\nlast");
 });
-test("resize sends a geometry once, and retries an unsent geometry on next event", () => {
-  const frames=[];
-  let available=true;
-  const context={fit:{fit(){}},terminal:{cols:80,rows:24},
-    send:(type,data)=>{if(!available)return "busy";frames.push([type,JSON.parse(data)]);return "sent";}};
-  const resize=runInNewContext(between("let sentGeometry;", "const settingsButton")+"\nresize",context);
-  resize();resize();assert.equal(frames.length,1);
-  context.terminal.cols=90;available=false;resize();
-  available=true;resize();resize();assert.equal(frames.length,2);
-  assert.equal(frames[1][1].columns,90);
+test("resize fits visible terminal and sends only valid changed geometry", () => {
+  const frames=[];let fits=0;
+  const context={createGeometrySync,document:{hidden:false},fit:{fit(){fits++;}},terminal:{cols:80,rows:24},
+    send:(type,data)=>{frames.push([type,JSON.parse(data)]);return "sent";}};
+  const resize=runInNewContext(between("const geometrySync=", "const settingsButton")+"\nresize",context);
+  resize();resize();assert.equal(frames.length,1);assert.equal(fits,2);
+  context.terminal.cols=90;resize();resize();assert.equal(frames.length,2);assert.equal(frames[1][1].columns,90);
+  context.document.hidden=true;context.terminal.cols=100;resize();assert.equal(fits,4);assert.equal(frames.length,2);
 });
 test("search panel is bounded, literal, touch navigable and clears on edit or escape", () => {
   const calls=[],nodes=new Map();
@@ -361,7 +359,7 @@ test("local retry countdown is visible only while scheduled and no longer hides 
 
 test("foreground visibility change refits locally even without a resize observer event",()=>{
   let listener,calls=[];
-  const ctx={pasteVisibility:0,updatePasteContext(){},document:{hidden:false,addEventListener(_name,fn){listener=fn;}},connection:{background(){calls.push("background");},foreground(){calls.push("foreground");}},resize:()=>calls.push("fit")};
+  const ctx={pasteVisibility:0,updatePasteContext(){},geometrySync:{suspend(){}},document:{hidden:false,addEventListener(_name,fn){listener=fn;}},connection:{background(){calls.push("background");},foreground(){calls.push("foreground");}},resize:()=>calls.push("fit")};
   runInNewContext(between('document.addEventListener("visibilitychange", () => {','window.addEventListener("pagehide"'),ctx);
   ctx.document.hidden=true;listener();ctx.document.hidden=false;listener();
   assert.deepEqual(calls,["background","foreground","fit"]);

@@ -56,7 +56,7 @@ try{
     if(result.exceptionDetails) throw new Error(result.exceptionDetails.text);
     return result.result.value;
   }
-  let tabs=[{id:"@1",index:0,active:true},{id:"@2",index:1,active:false}];
+  let tabs=[{id:"@1",index:0,active:true},{id:"@2",index:1,active:false}],workspaceStatus=200,workspaceReads=0;
   function event(message){
     const {method,params}=message;
     if(method==="Network.requestWillBeSent" && (params.type==="Stylesheet"||/\.css(?:\?|$)/.test(params.request.url))) {
@@ -68,7 +68,8 @@ try{
     if(method!=="Fetch.requestPaused") return;
     const path=new URL(params.request.url).pathname;
     const requestMethod=params.request.method;
-    let responseCode=200;
+    let responseCode=requestMethod==="GET"?workspaceStatus:200;
+    if(requestMethod==="GET")workspaceReads++;
     if(requestMethod==="POST"){
       mutations.push(path);
       const target=Object.entries(params.request.headers).find(([key])=>key.toLowerCase()==="x-osher-window")?.[1];
@@ -251,6 +252,22 @@ try{
   await tap('[data-workspace-id="@3"][data-workspace-close]');
   await eventually(()=>run("document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"third tab closed after confirmation");
   assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"]);
+  // Auth denial must stop polling, not broaden or bypass authorization.
+  workspaceStatus=503;
+  await eventually(()=>run("document.querySelector('#workspace-tabs').dataset.fresh==='false' && !document.querySelector('[data-workspace-refresh]').hidden"),"read-only refresh after workspace failure");
+  assert.equal(await run("document.querySelector('[data-workspace-add]').getAttribute('aria-disabled')"),"true");
+  workspaceStatus=200;
+  await tap("[data-workspace-refresh]");
+  await eventually(()=>run("document.querySelector('#workspace-tabs').dataset.fresh==='true' && document.querySelector('[data-workspace-refresh]').hidden"),"manual read-only refresh recovery");
+  workspaceStatus=403;
+  await eventually(()=>run("document.querySelector('[data-workspace-status]').textContent.includes('access denied') && document.querySelector('[data-workspace-refresh]').hidden"),"auth denied state");
+  const readsAtDenial=workspaceReads;
+  await nap(5100);
+  assert.equal(workspaceReads,readsAtDenial,"authorization failure stops polling");
+  workspaceStatus=200;
+  await tap("#reconnect");
+  await eventually(()=>run("document.querySelector('#state').textContent==='Live' && document.querySelector('#workspace-tabs').dataset.fresh==='true'"),"explicit reconnect refreshes authorization");
+  assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"],"GET-only recovery never changes a workspace");
   const readShell = () => run(`(() => {
     const bg = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
     const search = document.getElementById("query");
@@ -329,6 +346,8 @@ try{
   assert.equal(details.contrast,7);assert.equal(details.reader,true);
   assert.match(details.diagnostics,/Osher Terminal \| local diagnostics/);
   assert.match(details.diagnostics,/Geometry: \d+ × \d+/);
+  assert.match(details.diagnostics,/Local renderer queued frames: \d+/);
+  assert.match(details.diagnostics,/Geometry update pending: (Yes|No)/);
   assert(!/token|username|http|Mock session/.test(details.diagnostics));
   const label = await run(`(()=>{
     const field=document.getElementById("workspace-label");
@@ -374,6 +393,10 @@ try{
     document.getElementById("copy-redact-undo").click();return {masked,restored:value.value};
   })()`);
   assert.deepEqual(redaction,{masked:"hello API_KEY=[REDACTED]",restored:"hello API_KEY=SYNTHETIC"});
+  const visibleDraft=await run(`(()=>{const d=document.getElementById("copy-value");
+    document.getElementById("copy-clear").click();const cleared=d.value===""&&document.getElementById("copy-confirm").disabled;
+    document.getElementById("copy-visible").click();return {cleared,restored:d.value,focused:document.activeElement===d};})()`);
+  assert(visibleDraft.cleared&&visibleDraft.restored.includes("Mock session"));
   await tap("#copy-close");
   const paste = await run(`(()=>{
     const screen=document.getElementById('screen');

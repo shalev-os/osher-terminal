@@ -94,6 +94,11 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
       const gap = resumed ? Math.max(0,now() - suspendedAt) : 0;
       suspendedAt = null;
       if (ended || policyStop || !visible()) return;
+      if(!online()){
+        cancel();
+        if(socket){discard();stopped();}
+        status("Offline",false);return;
+      }
       if (gap >= probeAfter) { discard(); stopped(); }
       if(resumed)retry=0;
       if(!resumed&&timer!==undefined)return;
@@ -104,6 +109,34 @@ export function resilientConnection({ connect, visible, online, now = Date.now, 
     manual() { if (!ended) { policyStop = false; retry = 0; unexplainedFailures = 0; discard(); stopped(); if(!online())status("Offline",false);else open(); } },
     stop() { ended = true; cancel(); discard(); stopped(); },
     get socket() { return current() ? socket : undefined; },
+  };
+}
+
+// Bounded retry applies solely to idempotent local terminal geometry. No input,
+ // clipboard text, or terminal output is accepted by this helper.
+export function createGeometrySync({send,visible=()=>true,schedule=setTimeout,cancel=clearTimeout}){
+  let sent=null,pending=null,timer=null,attempts=0;
+  const delays=[100,250,500];
+  const clear=()=>{if(timer!==null)cancel(timer);timer=null;};
+  function flush(){
+    timer=null;
+    if(!visible()||!pending||pending===sent)return;
+    const result=send(pending);
+    if(result==="sent"){sent=pending;pending=null;attempts=0;return;}
+    if(result==="busy"&&attempts<delays.length)timer=schedule(flush,delays[attempts++]);
+  }
+  return {
+    update(columns,rows){
+      if(!Number.isSafeInteger(columns)||!Number.isSafeInteger(rows)||columns<1||rows<1||columns>4096||rows>4096)return;
+      const next=JSON.stringify({columns,rows});
+      if(next===sent){clear();pending=null;attempts=0;return;}
+      if(next!==pending){clear();pending=next;attempts=0;}
+      if(timer===null){if(attempts>=delays.length)attempts=0;flush();}
+    },
+    markSent(columns,rows){clear();sent=JSON.stringify({columns,rows});pending=null;attempts=0;},
+    suspend(){clear();pending=null;attempts=0;},
+    reset(){clear();sent=null;pending=null;attempts=0;},
+    get pending(){return pending!==null;},
   };
 }
 
@@ -403,8 +436,28 @@ export function normalizeWorkspaceLabel(value) {
   const label=value.trim();
   // Plain text only, no control or concealment characters; a short local
   // label cannot become a shell argument or persisted server identity.
-  if(label.length>48||[...label].length>24||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(label))return null;
+  if(label.length>48||[...label].length>24||/[\u0000-\u001f\u007f-\u009f\u200b\u200e-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/u.test(label))return null;
   return label;
+}
+export async function boundedWorkspaceRequest(request,path,options,{
+  needsConflictBody=false,timeoutMs=4500,schedule=setTimeout,cancel=clearTimeout,
+  makeController=()=>typeof AbortController==="function"?new AbortController():null,
+}={}){
+  const controller=makeController();
+  let timer;
+  const deadline=new Promise((_,reject)=>{
+    timer=schedule(()=>{
+      controller?.abort();
+      reject(new Error("Workspace response timed out"));
+    },timeoutMs);
+  });
+  const read=async()=>{
+    const response=await request(path,{...options,signal:controller?.signal});
+    const payload=response.ok || (needsConflictBody&&response.status===409)?await response.json():null;
+    return {ok:response.ok,status:response.status,payload};
+  };
+  try{return await Promise.race([read(),deadline]);}
+  finally{cancel(timer);}
 }
 export function setupWorkspaceTabs(doc = document, {
   request = fetch, Observer = MutationObserver, repeat = setInterval,
@@ -415,9 +468,10 @@ export function setupWorkspaceTabs(doc = document, {
   if (!strip || !state) return;
   const list = strip.querySelector("[data-workspace-list]");
   const add = strip.querySelector("[data-workspace-add]");
+  const refresh = strip.querySelector("[data-workspace-refresh]");
   const status = strip.querySelector("[data-workspace-status]");
-  let polling = false, supported = true, atLimit = false, fresh = false;
-  let epoch=0, selectionRevision=0, wasReady=false, action = null, applying=false, buttons = new Map(), activeId;
+  let polling = false, supported = true, atLimit = false, fresh = false, accessDenied=false;
+  let epoch=0, selectionRevision=0, wasReady=false, hadConnection=false, action = null, applying=false, buttons = new Map(), activeId;
   let previousScope;
   function pasteScope(){
     if(!ready())return null;
@@ -426,10 +480,11 @@ export function setupWorkspaceTabs(doc = document, {
   }
   const labels=new Map();
   const staleNotice="Tabs need refreshing before changes.";
+  const accessNotice="Workspace access denied. Reconnect to refresh authorization.";
   const ready = () => state.dataset.ready === "true" && !doc.hidden;
   const message = text => { status.textContent = text; status.hidden = !text; };
   const controls = () => {
-    const blocked = !ready() || !fresh || !!action;
+    const blocked = !ready() || !fresh || !!action || accessDenied;
     strip.dataset.fresh = String(fresh && ready());
     for (const {select,close} of buttons.values()) {
       select.setAttribute("aria-disabled",String(blocked));
@@ -438,6 +493,10 @@ export function setupWorkspaceTabs(doc = document, {
     }
     add.setAttribute("aria-disabled",String(blocked || atLimit));
     add.title = !fresh ? "Refresh tabs before creating a new one" : atLimit ? "Tab limit reached" : "New tab";
+    if(refresh){
+      refresh.hidden=!ready()||fresh||!supported||accessDenied;
+      refresh.disabled=polling||!!action;
+    }
     strip.setAttribute("aria-busy",String(!!action || polling));
     const scope=pasteScope();
     if(scope!==previousScope){
@@ -448,11 +507,11 @@ export function setupWorkspaceTabs(doc = document, {
   async function fetchTabs(method="GET",suffix="",id) {
     const headers = method === "POST" ? {"X-Osher-Workspace":"1"} : {};
     if (id) headers["X-Osher-Window"] = id;
-    return request("/workspace-tabs"+suffix,{
+    return boundedWorkspaceRequest(request,"/workspace-tabs"+suffix,{
       method,headers,mode:"same-origin",credentials:"same-origin",cache:"no-store",
       referrerPolicy:method === "POST" ? "origin" : "no-referrer",
-      redirect:"error",signal:typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(4500) : undefined
-    });
+      redirect:"error"
+    }, {needsConflictBody:suffix==="/close"});
   }
   function moveFocus(event,tabId) {
     const ids=[...buttons.keys()], position=ids.indexOf(tabId);
@@ -466,13 +525,17 @@ export function setupWorkspaceTabs(doc = document, {
   function paintLabel(entry,tabId,index){
     entry.index=index;
     const generic="Tab "+(index+1),label=labels.get(tabId)||"";
-    entry.select.textContent=label||generic;
+    const name=label||generic;
+    const signature=generic+"\u0000"+label;
+    if(entry.labelSignature===signature)return;
+    entry.labelSignature=signature;
+    entry.select.textContent=name;
     entry.select.setAttribute("aria-label",label?generic+": "+label:generic);
-    entry.close.setAttribute("aria-label","Close "+entry.select.textContent);
-    entry.close.title="Close "+entry.select.textContent;
+    entry.close.setAttribute("aria-label","Close "+name);
+    entry.close.title="Close "+name;
   }
   async function render(response, expectedEpoch) {
-    const {tabs,atLimit:limit} = validateWorkspaceSnapshot(await response.json());
+    const {tabs,atLimit:limit} = validateWorkspaceSnapshot(response.payload);
     if (!ready() || epoch !== expectedEpoch) return false;
     const focused = doc.activeElement;
     const focusId = focused?.dataset?.workspaceId;
@@ -501,8 +564,11 @@ export function setupWorkspaceTabs(doc = document, {
         entry = {row,select,close};
       }
       paintLabel(entry,tab.id,tab.index);
-      entry.select.setAttribute("aria-pressed",String(tab.active));
-      entry.select.setAttribute("aria-current",tab.active ? "true" : "false");
+      if(entry.active!==tab.active){
+        entry.active=tab.active;
+        entry.select.setAttribute("aria-pressed",String(tab.active));
+        entry.select.setAttribute("aria-current",String(tab.active));
+      }
       next.set(tab.id,entry);
     }
     const nextActive=tabs.find(tab=>tab.active).id;
@@ -525,7 +591,7 @@ export function setupWorkspaceTabs(doc = document, {
     atLimit = limit;
     strip.hidden = false;
     fresh=true;
-    if(status.textContent===staleNotice)message("");
+    if(status.textContent===staleNotice||status.textContent===accessNotice)message("");
     controls();
     return true;
   }
@@ -561,13 +627,13 @@ export function setupWorkspaceTabs(doc = document, {
       if (!response.ok) {
         if (response.status===409 && suffix==="/new") { atLimit=true; message("Tab limit reached."); }
         else if (response.status===409 && suffix==="/close") {
-          const {error} = await response.json();
+          const {error} = response.payload||{};
           message(error==="last" ? "The last tab cannot be closed." : "This tab could not be safely closed.");
           fresh=false;refresh=true;
         }
         else if (response.status===429) message("Terminal is busy. Try again.");
         else if (response.status===401 || response.status===403) {
-          fresh=false;message("Access denied. Reconnect and try again.");
+          fresh=false;accessDenied=true;strip.hidden=false;message(accessNotice);
         }
         else {fresh=false;refresh=true;message(uncertain);}
         return;
@@ -582,7 +648,7 @@ export function setupWorkspaceTabs(doc = document, {
     }
   }
   async function poll() {
-    if (!supported || polling || applying || !ready()) return;
+    if (!supported || accessDenied || polling || applying || !ready()) return;
     polling=true;
     const expected=epoch;
     controls();
@@ -590,23 +656,28 @@ export function setupWorkspaceTabs(doc = document, {
       const response = await fetchTabs();
       if(!ready()||epoch!==expected)return;
       if (response.status===404) { supported=false;fresh=false;strip.hidden=true;return; }
+      if(response.status===401||response.status===403){
+        fresh=false;accessDenied=true;strip.hidden=false;message(accessNotice);return;
+      }
       if (!response.ok) throw new Error("Tab lookup failed");
       await render(response,expected);
     } catch {
       // Do not present a failed refresh as verified state.
-      if(epoch===expected){fresh=false;if(!status.textContent)message(staleNotice);}
+      if(epoch===expected){fresh=false;strip.hidden=false;if(!status.textContent)message(staleNotice);}
     }
     finally {
       polling=false;
       controls();
       if (action && !applying) {
         if(fresh&&ready()&&action.epoch===epoch)void apply();
-        else {action=null;message(staleNotice);controls();}
+        else {action=null;message(accessDenied?accessNotice:staleNotice);controls();}
       }
       else if(ready()&&epoch!==expected)void poll();
     }
   }
   const observe = () => {
+    const connected=state.dataset.ready==="true";
+    if(connected!==hadConnection){hadConnection=connected;accessDenied=false;}
     const next=ready();
     if(next!==wasReady){
       ++epoch;wasReady=next;fresh=false;
@@ -618,6 +689,7 @@ export function setupWorkspaceTabs(doc = document, {
     controls();if(next)void poll();
   };
   add.addEventListener("click",()=>choose("/new"));
+  refresh?.addEventListener("click",()=>{if(!refresh.disabled&&!refresh.hidden)void poll();});
   new Observer(observe).observe(state,{attributes:true,attributeFilter:["data-ready"]});
   doc.addEventListener("visibilitychange",observe);
   repeat(poll,5000);
@@ -663,7 +735,7 @@ export function createConnectionDiagnostics(now=Date.now) {
     }
   };
 }
-export function safeDiagnosticsText(snapshot,{online,rows,columns,theme,tabsFresh}) {
+export function safeDiagnosticsText(snapshot,{online,rows,columns,theme,tabsFresh,renderQueue,geometryPending}) {
   return [
     "Osher Terminal | local diagnostics",
     "Captured (UTC): "+snapshot.captured,
@@ -676,6 +748,12 @@ export function safeDiagnosticsText(snapshot,{online,rows,columns,theme,tabsFres
     "Geometry: "+columns+" × "+rows,
     "Theme: "+theme,
     "Workspace list: "+(tabsFresh?"Verified on this connection":"Not verified"),
+    ...(typeof geometryPending==="boolean"?["Geometry update pending: "+(geometryPending?"Yes":"No")]:[]),
+    ...(renderQueue&&Number.isSafeInteger(renderQueue.queuedFrames)&&renderQueue.queuedFrames>=0&&
+      Number.isSafeInteger(renderQueue.pendingBytes)&&renderQueue.pendingBytes>=0?
+      ["Local renderer queued frames: "+renderQueue.queuedFrames,
+       "Local renderer pending bytes: "+renderQueue.pendingBytes,
+       "Local renderer capacity reached: "+(renderQueue.failed===true?"Yes":"No")]:[]),
   ].join("\n");
 }
 
