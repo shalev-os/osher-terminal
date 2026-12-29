@@ -845,3 +845,26 @@ main {
   :is(#paste-dialog,#copy-dialog) .paste-actions {background:Canvas;border-color:CanvasText}
   #paste-review-target:not([hidden]) {color:ButtonText;border-color:ButtonText}
 }
+
+/* Optional full-size touch targets: scroll a row instead of compressing the
+   keycaps or the page. Default compact keyboard remains unchanged. */
+#keys[data-targets="large"] .key-row{
+  overflow-x:auto;overscroll-behavior-inline:contain;justify-content:start;min-width:0;
+  padding-inline:.2rem;scroll-padding-inline:.3rem;
+}
+#keys[data-targets="large"] .key-row button{
+  flex:1 0 max(44px,calc(var(--weight,1)*44px));min-width:44px;min-height:44px;
+}
+#keys[data-targets="large"] .arrow-cluster {height:auto;min-width:92px}
+#keys[data-targets="large"] .arrow-cluster button{min-width:44px;min-height:44px;flex:none}
+#preferences-value{
+ width:100%;max-width:100%;min-height:6rem;resize:vertical;
+ font:.8rem ui-monospace,monospace;color:var(--ink);background:var(--panel);
+ border:1px solid var(--control);border-radius:.5rem;padding:.45rem;
+}
+#preferences-diff:not([hidden]){margin:0;padding-inline-start:1.2rem;overflow-wrap:anywhere}
+#preferences-note{overflow-wrap:anywhere}
+#preferences-value:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+#preferences-file{min-width:0;max-width:100%;width:100%;font:inherit}
+#preferences-file::file-selector-button{min-height:44px;border:1px solid var(--control);border-radius:.45rem;background:var(--panel);color:var(--ink);margin-inline-end:.35rem}

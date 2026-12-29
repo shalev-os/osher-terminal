@@ -1,4 +1,4 @@
-import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext, createGeometrySync } from "./connection.mjs";
+import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext, createGeometrySync, serializeTerminalPreferences, parseTerminalPreferences, compareTerminalPreferences } from "./connection.mjs";
 import { Terminal } from "/vendor/xterm.mjs";
 import { FitAddon } from "/vendor/addon-fit.mjs";
 import { SearchAddon } from "/vendor/addon-search.mjs";
@@ -328,7 +328,7 @@ const bundledFonts = {
   ]
 };
 const fonts = {system:defaultFace, menlo:'Menlo, Monaco, monospace', courier:'"Courier New", Courier, monospace', ...Object.fromEntries(Object.entries(bundledFonts).map(([key,[family]])=>[key,JSON.stringify(family) + ", " + defaultFace]))};
-const defaults = {face:"system", keyboard:100, blink:true, theme:"system", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500,screenReader:false,contrast:1,quickOrder:[...quickKeyIds],quickHidden:[]};
+const defaults = {face:"system", keyboard:100, blink:true, theme:"system", lineHeight:1.3, repeatBackspace:true, repeatSpeed:"standard", cursorStyle:"block", scrollback:1500,screenReader:false,contrast:1,keyboardTargets:"compact",quickOrder:[...quickKeyIds],quickHidden:[]};
 const cursorStyles = ["block","bar","underline"];
 const scrollbackSizes = [500,1500,3000,5000];
 const lineHeights = [1.15,1.3,1.5];
@@ -352,6 +352,7 @@ function loadAppearance() {
       scrollback:scrollbackSizes.includes(p.scrollback) ? p.scrollback : defaults.scrollback,
       screenReader:typeof p.screenReader==="boolean"?p.screenReader:false,
       contrast:[1,4.5,7].includes(p.contrast)?p.contrast:1,
+      keyboardTargets:p.keyboardTargets==="large"?"large":"compact",
       quickOrder:normalizeQuickKeys(p.quickOrder,p.quickHidden).order,
       quickHidden:normalizeQuickKeys(p.quickOrder,p.quickHidden).hidden,
     };
@@ -399,9 +400,10 @@ settingsDialog.innerHTML = `
   <form method="dialog">
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9 5l6 14M5.5 14h7M16 16h5m-2.5-2.5v5"/></svg><span><strong>Appearance</strong><small>Theme, typeface, and text size</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing, cursor, and scrollback</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><div class="setting-row"><label for="setting-cursor">Cursor shape</label><select id="setting-cursor"><option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option></select></div><div class="setting-row"><label for="setting-scrollback">Scrollback lines</label><select id="setting-scrollback" aria-describedby="scrollback-hint"><option value="500">500</option><option value="1500">1,500</option><option value="3000">3,000</option><option value="5000">5,000</option></select></div><small id="scrollback-hint">Reducing this limit discards the oldest lines from this browser’s terminal history.</small></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div><div class="quick-setting"><strong>Mobile quick keys</strong><small>Toggle or reorder fixed terminal keys on this device.</small><div id="quick-key-settings" role="group" aria-label="Mobile quick key order"></div></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div><div class="setting-row"><label for="setting-targets">Keyboard targets</label><select id="setting-targets"><option value="compact">Compact</option><option value="large">Large (scroll rows)</option></select></div><small>Large mode provides 44 px key targets. Swipe rows to reach all keys.</small><div class="quick-setting"><strong>Mobile quick keys</strong><small>Toggle or reorder fixed terminal keys on this device.</small><div id="quick-key-settings" role="group" aria-label="Mobile quick key order"></div></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19"/></svg><span><strong>Accessibility &amp; navigation</strong><small>Contrast, screen reader, and scrollback controls</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-reader">Screen reader support</label><input type="checkbox" id="setting-reader"></div><div class="setting-row"><label for="setting-contrast">Text contrast</label><select id="setting-contrast"><option value="1">Original colors</option><option value="4.5">Enhanced (4.5:1)</option><option value="7">High (7:1)</option></select></div><small>These options affect this browser only.</small><div class="operator-grid" role="group" aria-label="Local scrollback navigation"><button type="button" id="scroll-top">Top</button><button type="button" id="scroll-page-up">Page up</button><button type="button" id="scroll-page-down">Page down</button><button type="button" id="scroll-bottom">Latest</button></div><div class="quick-setting"><strong>Local workspace label</strong><small>For the verified active tab only; cleared when this page loses connection or is hidden.</small><label for="workspace-label">Label (24 characters)</label><input id="workspace-label" maxlength="24" autocomplete="off" spellcheck="false" autocorrect="off"><div class="operator-grid"><button type="button" id="workspace-label-apply">Apply label</button><button type="button" id="workspace-label-reset">Reset label</button></div><small id="workspace-label-note" role="status"></small></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span><strong>Connection diagnostics</strong><small>Session state and geometry, without terminal contents</small></span></summary><div class="settings-fields"><small>Local snapshot only; no commands, output, address, tokens or account details.</small><textarea id="diagnostics-value" readonly rows="8" aria-label="Local connection diagnostics" spellcheck="false" autocorrect="off" autocomplete="off"></textarea><div class="operator-grid"><button type="button" id="diagnostics-refresh">Refresh</button><button type="button" id="diagnostics-copy">Copy diagnostics</button><button type="button" id="diagnostics-save">Save diagnostics</button></div><small id="diagnostics-note" role="status"></small></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><span><strong>Preference profile</strong><small>Move settings between your devices</small></span></summary><div class="settings-fields"><small>Contains only UI preferences. No terminal text, commands, login details or workspace labels.</small><div class="operator-grid"><button type="button" id="preferences-show">Show current profile</button><button type="button" id="preferences-save">Save profile</button></div><label for="preferences-file">Open local profile</label><input id="preferences-file" type="file" accept=".json,application/json"><small>Only small preference files are read, without uploading.</small><label for="preferences-value">Preference JSON</label><textarea id="preferences-value" maxlength="8192" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste preference JSON here"></textarea><div class="operator-grid"><button type="button" id="preferences-preview" aria-label="Preview preference changes">Preview</button><button type="button" id="preferences-apply" aria-label="Apply reviewed settings" disabled>Apply</button><button type="button" id="preferences-undo" hidden>Undo import</button><button type="button" id="preferences-clear" aria-label="Clear preference profile">Clear</button></div><output id="preferences-note" role="status" aria-live="polite"></output><ul id="preferences-diff" hidden></ul></div></details>
     <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
     <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
   </form>
@@ -413,6 +415,7 @@ function syncSettings() {
   id("setting-size").value = String(terminal.options.fontSize);
   id("setting-size-label").value = terminal.options.fontSize + " px";
   id("setting-keys").value = String(appearance.keyboard);
+  id("setting-targets").value=appearance.keyboardTargets;
   id("setting-blink").checked = appearance.blink;
   id("setting-cursor").value = appearance.cursorStyle;
   id("setting-scrollback").value = String(appearance.scrollback);
@@ -479,6 +482,7 @@ function applyAppearance(save = true) {
   terminal.options.screenReaderMode=appearance.screenReader;
   terminal.options.minimumContrastRatio=appearance.contrast;
   document.querySelector("main").style.setProperty("--keyboard-size",String(appearance.keyboard / 100));
+  id("keys").dataset.targets=appearance.keyboardTargets;
   if (save) {
     try { localStorage.setItem(appearanceKey,JSON.stringify(appearance)); } catch { /* Private browsing may disable storage. */ }
   }
@@ -508,6 +512,9 @@ settingsDialog.addEventListener("click",event => {
 });
 settingsDialog.addEventListener("close",() => {
   pressedBackdrop = false;
+  resetPreferenceReview();
+  id("preferences-value").value="";
+  preferenceUndo=null;id("preferences-undo").hidden=true;
   settingsButton.setAttribute("aria-expanded","false");
   settingsButton.focus({preventScroll:true});
 });
@@ -557,6 +564,10 @@ id("setting-face").addEventListener("change",event => {
   if (!Object.hasOwn(fonts,event.target.value)) return;
   appearance.face = event.target.value; applyAppearance(); void applyTerminalFace(); resize();
 });
+id("setting-targets").addEventListener("change",event=>{
+  if(!["compact","large"].includes(event.target.value))return;
+  appearance.keyboardTargets=event.target.value;applyAppearance();resize();
+});
 id("setting-keys").addEventListener("change",event => {
   const n = Number(event.target.value);
   if (![90,100,110,120].includes(n)) return;
@@ -586,6 +597,93 @@ id("settings-reset").addEventListener("click",() => {
   setFontSize(14,false);
   try { localStorage.removeItem(appearanceKey); localStorage.removeItem(fontKey); } catch { /* Reset still applies. */ }
   syncSettings();
+});
+let preferenceReview=null,preferenceUndo=null,profileReadRevision=0;
+const currentPreferences=()=>({...appearance,fontSize:terminal.options.fontSize,language:id("keys").dataset.language||"en"});
+const snapshotPreferences=()=>serializeTerminalPreferences(currentPreferences());
+function resetPreferenceReview(message=""){
+  profileReadRevision++;preferenceReview=null;id("preferences-apply").disabled=true;
+  id("preferences-diff").replaceChildren();id("preferences-diff").hidden=true;
+  id("preferences-note").textContent=message;
+}
+function applyPreferences(profile){
+  const {fontSize,language,...nextAppearance}=profile;
+  appearance=nextAppearance;
+  applyAppearance();void applyTerminalFace();
+  keyboard.setLanguage(language);keyboard.setQuickKeys(appearance.quickOrder,appearance.quickHidden);
+  setFontSize(fontSize);syncSettings();resize();
+}
+id("preferences-value").addEventListener("input",()=>resetPreferenceReview());
+id("preferences-file").addEventListener("change",async event=>{
+  const file=event.target.files?.[0];event.target.value="";
+  if(!file)return;
+  resetPreferenceReview();
+  if(file.size>8192){resetPreferenceReview("Preference file exceeds 8 KB.");return;}
+  const revision=profileReadRevision;
+  try{
+    const raw=await file.text();
+    if(revision!==profileReadRevision||!settingsDialog.open)return;
+    parseTerminalPreferences(raw);
+    id("preferences-value").value=raw;
+    resetPreferenceReview("Local profile loaded. Preview before applying.");
+  }catch{
+    if(revision===profileReadRevision&&settingsDialog.open)resetPreferenceReview("This is not a valid supported preference file.");
+  }
+});
+
+id("preferences-show").addEventListener("click",()=>{
+  id("preferences-value").value=snapshotPreferences();
+  resetPreferenceReview("Current local profile shown. Select or save it.");
+});
+id("preferences-save").addEventListener("click",()=>{
+  try{
+    saveLocalText(snapshotPreferences(),{filename:"osher-terminal-preferences.json",mediaType:"application/json"});
+    id("preferences-note").textContent="Local preference profile download requested.";
+  }catch{id("preferences-note").textContent="Download unavailable. Show the profile and copy it instead.";}
+});
+id("preferences-clear").addEventListener("click",()=>{
+  id("preferences-value").value="";resetPreferenceReview("Profile cleared.");id("preferences-value").focus({preventScroll:true});
+});
+id("preferences-preview").addEventListener("click",()=>{
+  resetPreferenceReview();
+  try{
+    const raw=id("preferences-value").value,current=snapshotPreferences(),next=parseTerminalPreferences(raw);
+    const changes=compareTerminalPreferences(parseTerminalPreferences(current),next);
+    if(!changes.length){resetPreferenceReview("Profile already matches your settings.");return;}
+    const format=value=>Array.isArray(value)?value.join(", ")||"None":String(value);
+    for(const change of changes){
+      const item=document.createElement("li");
+      item.textContent=change.key+": "+format(change.before)+" → "+format(change.after);
+      id("preferences-diff").append(item);
+    }
+    id("preferences-diff").hidden=false;
+    preferenceReview={raw,current,next};
+    id("preferences-apply").disabled=false;
+    id("preferences-note").textContent=next.scrollback<appearance.scrollback
+      ?"Review "+changes.length+" changes. Reducing scrollback discards local history."
+      :"Review "+changes.length+" changes before applying.";
+  }catch(error){resetPreferenceReview(error.message);}
+});
+id("preferences-apply").addEventListener("click",()=>{
+  if(!preferenceReview||preferenceReview.raw!==id("preferences-value").value||
+     preferenceReview.current!==snapshotPreferences()){
+    resetPreferenceReview("Settings or input changed. Preview again.");return;
+  }
+  const before=parseTerminalPreferences(preferenceReview.current),after=preferenceReview.next;
+  applyPreferences(after);
+  preferenceUndo={before,applied:snapshotPreferences()};
+  id("preferences-undo").hidden=false;
+  resetPreferenceReview("Reviewed settings applied locally.");
+});
+id("preferences-undo").addEventListener("click",()=>{
+  if(!preferenceUndo)return;
+  if(preferenceUndo.applied!==snapshotPreferences()){
+    preferenceUndo=null;id("preferences-undo").hidden=true;
+    resetPreferenceReview("Settings changed since import. Undo is no longer available.");return;
+  }
+  applyPreferences(preferenceUndo.before);
+  preferenceUndo=null;id("preferences-undo").hidden=true;
+  resetPreferenceReview("Previous preferences restored; discarded terminal history cannot be recovered.");
 });
 applyAppearance(false);
 const pasteButton = document.createElement("button");
@@ -666,9 +764,9 @@ function updateCopyControls() {
 function localTextFilename(now=new Date()) {
   return "osher-terminal-" + now.toISOString().replace(/[:.]/g,"-") + ".txt";
 }
-function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTimeout,filename}={}) {
+function saveLocalText(value,{doc=document,urls=URL,now=new Date(),delay=setTimeout,filename,mediaType="text/plain;charset=utf-8"}={}) {
   if (!value) return false;
-  const href=urls.createObjectURL(new Blob([value],{type:"text/plain;charset=utf-8"}));
+  const href=urls.createObjectURL(new Blob([value],{type:mediaType}));
   const link=doc.createElement("a");
   try {
     link.href=href;link.download=filename||localTextFilename(now);link.rel="noopener";doc.body.append(link);link.click();

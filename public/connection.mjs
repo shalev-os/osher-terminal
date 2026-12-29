@@ -431,6 +431,51 @@ export function validateWorkspaceSnapshot(payload) {
   return {tabs:[...payload.tabs].sort((a,b)=>a.index-b.index),atLimit:payload.atLimit};
 }
 
+// Portable settings contain only these small, explicitly typed UI preferences.
+const portableChoices={
+  face:["system","menlo","courier","jetbrains","fira","inconsolata"],
+  keyboard:[90,100,110,120],theme:["light","dark","system"],
+  lineHeight:[1.15,1.3,1.5],repeatSpeed:["slow","standard","fast"],
+  cursorStyle:["block","bar","underline"],scrollback:[500,1500,3000,5000],
+  contrast:[1,4.5,7],language:["en","he"],keyboardTargets:["compact","large"]
+};
+const portableBooleans=["blink","repeatBackspace","screenReader"];
+const portableFields=[...Object.keys(portableChoices),...portableBooleans,"fontSize","quickOrder","quickHidden"];
+function exactKeys(value,keys){
+  return !!value&&typeof value==="object"&&!Array.isArray(value)&&
+    Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+}
+function validatePortableSettings(value){
+  if(!exactKeys(value,portableFields))throw new Error("Unknown or missing setting.");
+  for(const [key,choices] of Object.entries(portableChoices)){
+    if(!choices.includes(value[key]))throw new Error("A setting has an unsupported value.");
+  }
+  if(!portableBooleans.every(key=>typeof value[key]==="boolean")||
+     !Number.isInteger(value.fontSize)||value.fontSize<10||value.fontSize>25)
+    throw new Error("Invalid preference value.");
+  for(const [list,full] of [[value.quickOrder,true],[value.quickHidden,false]]){
+    if(!Array.isArray(list)||list.length>quickKeyIds.length||(full&&list.length!==quickKeyIds.length)||
+       list.some(key=>!quickKeyIds.includes(key))||new Set(list).size!==list.length)
+      throw new Error("Invalid quick-key preferences.");
+  }
+  return Object.fromEntries(portableFields.map(key=>[key,Array.isArray(value[key])?[...value[key]]:value[key]]));
+}
+export function serializeTerminalPreferences(source){
+  const data=validatePortableSettings(Object.fromEntries(portableFields.map(key=>[key,source[key]])));
+  return JSON.stringify({format:"osher-terminal-preferences",version:1,preferences:data},null,2);
+}
+export function parseTerminalPreferences(input){
+  if(typeof input!=="string"||input.length>8192)throw new Error("Preference file is too large.");
+  let value;
+  try{value=JSON.parse(input);}catch{throw new Error("Enter a valid JSON preference profile.");}
+  if(!exactKeys(value,["format","version","preferences"])||value.format!=="osher-terminal-preferences"||value.version!==1)
+    throw new Error("Unsupported preference profile.");
+  return validatePortableSettings(value.preferences);
+}
+export function compareTerminalPreferences(current,next){
+  return portableFields.filter(key=>JSON.stringify(current[key])!==JSON.stringify(next[key]))
+    .map(key=>({key,before:current[key],after:next[key]}));
+}
 export function normalizeWorkspaceLabel(value) {
   if(typeof value!=="string")return null;
   const label=value.trim();
