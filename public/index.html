@@ -1168,6 +1168,25 @@ main {
 #privacy-dialog p{line-height:1.45}
 #privacy-dialog h2{margin-top:0}
 @media(forced-colors:active){#privacy-dialog::backdrop{background:Canvas}}
+
+/* Default screen exposes core terminal actions, with search and secondary copy tools on demand. */
+.tools #find[hidden]{display:none}
+.tools #search-toggle[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:-2px}
+#copy-more{margin:.2rem 0;border-top:1px solid var(--line)}
+#copy-more summary{display:flex;align-items:center;gap:.4rem;min-height:44px;cursor:pointer;padding:.25rem .15rem;font-size:.84rem;color:var(--ink)}
+#copy-more summary::before{content:"▸";color:var(--accent)}
+#copy-more[open] summary::before{content:"▾"}
+#copy-more summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.copy-extras{display:flex;flex-wrap:wrap;gap:.3rem;padding:.25rem 0}
+.copy-extras button{min-height:44px;min-width:44px;white-space:normal;font-size:.8rem}
+
+#search-options summary{display:flex;align-items:center;gap:.3rem;min-height:36px;padding:.15rem .35rem;cursor:pointer;font-weight:600}
+#search-options summary::before{content:"▸";color:var(--accent)}
+#search-options[open] summary::before{content:"▾"}
+#search-options summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(pointer:coarse){#search-options summary{min-height:44px}}
+
+#search-toggle[aria-expanded="false"] .search-close-icon,#search-toggle[aria-expanded="true"] .search-open-icon{display:none}
 </style><style>
   .terminal-window:has(#workspace-tabs:not([hidden])){--workspace-track-height:30px;--workspace-pill-height:24px;grid-template-rows:var(--workspace-track-height) auto minmax(0,1fr)}
   .terminal-window-bar:has(#workspace-tabs:not([hidden])){display:flex;align-items:center;min-width:0;gap:4px;box-shadow:none}
@@ -1211,7 +1230,7 @@ main {
 <body><main>
 <header class="bar"><div class="window-title"><div class="brand"><span class="wordmark" aria-hidden="true">SO<span>.</span></span><span class="brand-sub">OSHER.CC</span><h1 class="sr-only">Terminal</h1></div></div><div class="header-actions"><div class="connection-summary"><output id="state" aria-live="polite">Connecting…</output><time id="local-time" title="Israel time"></time></div><button type="button" id="settings-button" class="icon-action" aria-label="Terminal settings" aria-haspopup="dialog" aria-controls="settings-dialog" aria-expanded="false" title="Terminal settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div></header>
 <div class="terminal-window"><div class="terminal-window-bar"><span class="traffic-lights traffic-symbols" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m3 3 6 6m0-6-6 6"/></svg><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg><svg viewBox="0 0 12 12"><path d="M6.6 3.2h2.2v2.2M5.4 8.8H3.2V6.6m5.6-3.4L6.6 5.4M3.2 8.8l2.2-2.2"/></svg></span><div id="workspace-tabs" hidden role="group" aria-label="Terminal workspaces"><div data-workspace-list role="group" aria-label="Switch workspace"></div><button type="button" data-workspace-add aria-label="New tab">+</button><button type="button" data-workspace-refresh aria-label="Refresh workspace list" title="Refresh workspace list" hidden>↻</button><output data-workspace-status role="status" aria-live="polite" hidden></output></div></div><div class="tools" role="group" aria-label="Terminal tools">
-  <div class="tool-cluster tool-find" role="group" aria-label="Search terminal"><form id="find"><input id="query" aria-label="Find in terminal" placeholder="Search" type="search" enterkeyhint="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15.4 15.4 20 20m-2.6-8.9a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z"/></svg></form></div>
+  <div class="tool-cluster tool-find" role="group" aria-label="Search terminal"><button type="button" id="search-toggle" class="icon-action" aria-label="Find in terminal" aria-controls="find" aria-expanded="false" title="Find in terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path class="search-open-icon" d="M15.4 15.4 20 20m-2.6-8.9a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z"/><path class="search-close-icon" d="m6 6 12 12M18 6 6 18"/></svg></button><form id="find" hidden><input id="query" aria-label="Find in terminal" placeholder="Search" type="search" enterkeyhint="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15.4 15.4 20 20m-2.6-8.9a6.3 6.3 0 1 1-12.6 0 6.3 6.3 0 0 1 12.6 0Z"/></svg></form></div>
   <div class="tool-cluster" role="group" aria-label="Terminal actions"><button type="button" id="keyboard-toggle" class="icon-action" aria-label="On-screen keyboard" aria-controls="keys" aria-expanded="false" title="On-screen keyboard"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 15h4"/></svg></button><button type="button" id="reconnect" class="icon-action" aria-label="Reconnect" title="Reconnect"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 5.7M20 5v6h-6"/></svg></button></div>
 </div>
 <div id="screen" role="region" aria-label="Terminal"></div></div>
