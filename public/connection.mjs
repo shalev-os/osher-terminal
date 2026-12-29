@@ -520,11 +520,13 @@ export function setupWorkspaceTabs(doc = document, {
   const add = strip.querySelector("[data-workspace-add]");
   const refresh = strip.querySelector("[data-workspace-refresh]");
   const status = strip.querySelector("[data-workspace-status]");
-  let polling = false, supported = true, atLimit = false, fresh = false, accessDenied=false;
+  let polling = false, supported = true, atLimit = false, fresh = false, accessDenied=false, observedWorkspace=false;
   let epoch=0, selectionRevision=0, wasReady=false, hadConnection=false, action = null, applying=false, buttons = new Map(), activeId;
   let previousScope;
   function pasteScope(){
-    if(!ready())return null;
+    // Readiness is scoped to the observed connection epoch, not merely the raw
+    // live attribute before its mutation observer has invalidated old state.
+    if(!ready()||!wasReady||!hadConnection)return null;
     if(!supported)return "single:"+epoch;
     return fresh&&!action&&buttons.has(activeId)?[epoch,selectionRevision,activeId].join(":"):null;
   }
@@ -587,6 +589,7 @@ export function setupWorkspaceTabs(doc = document, {
   async function render(response, expectedEpoch) {
     const {tabs,atLimit:limit} = validateWorkspaceSnapshot(response.payload);
     if (!ready() || epoch !== expectedEpoch) return false;
+    observedWorkspace=true;
     const focused = doc.activeElement;
     const focusId = focused?.dataset?.workspaceId;
     const next = new Map();
@@ -683,7 +686,7 @@ export function setupWorkspaceTabs(doc = document, {
         }
         else if (response.status===429) message("Terminal is busy. Try again.");
         else if (response.status===401 || response.status===403) {
-          fresh=false;accessDenied=true;strip.hidden=false;message(accessNotice);
+          fresh=false;accessDenied=true;observedWorkspace=true;strip.hidden=false;message(accessNotice);
         }
         else {fresh=false;refresh=true;message(uncertain);}
         return;
@@ -705,9 +708,15 @@ export function setupWorkspaceTabs(doc = document, {
     try {
       const response = await fetchTabs();
       if(!ready()||epoch!==expected)return;
-      if (response.status===404) { supported=false;fresh=false;strip.hidden=true;return; }
+      if (response.status===404) {
+        fresh=false;
+        // An initial absent workspace endpoint permits single-session mode.
+        // A route already observed or denied must never silently downgrade.
+        if(!observedWorkspace){supported=false;strip.hidden=true;return;}
+        strip.hidden=false;message(staleNotice);return;
+      }
       if(response.status===401||response.status===403){
-        fresh=false;accessDenied=true;strip.hidden=false;message(accessNotice);return;
+        fresh=false;accessDenied=true;observedWorkspace=true;strip.hidden=false;message(accessNotice);return;
       }
       if (!response.ok) throw new Error("Tab lookup failed");
       await render(response,expected);
@@ -727,7 +736,12 @@ export function setupWorkspaceTabs(doc = document, {
   }
   const observe = () => {
     const connected=state.dataset.ready==="true";
-    if(connected!==hadConnection){hadConnection=connected;accessDenied=false;}
+    if(connected!==hadConnection){
+      hadConnection=connected;accessDenied=false;
+      // A new transport must discover capability again; a prior absent
+      // endpoint must not stay trusted after a reconnect.
+      if(connected)supported=true;
+    }
     const next=ready();
     if(next!==wasReady){
       ++epoch;wasReady=next;fresh=false;

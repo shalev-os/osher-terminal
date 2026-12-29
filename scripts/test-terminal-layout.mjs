@@ -286,6 +286,12 @@ try{
   workspaceStatus=200;
   await tap("[data-workspace-refresh]");
   await eventually(()=>run("document.querySelector('#workspace-tabs').dataset.fresh==='true' && document.querySelector('[data-workspace-refresh]').hidden"),"manual read-only refresh recovery");
+  workspaceStatus=404;
+  await eventually(()=>run("document.querySelector('#workspace-tabs').dataset.fresh==='false' && !document.querySelector('[data-workspace-refresh]').hidden"),"known workspace endpoint disappearance remains stale");
+  assert.equal(await run("document.getElementById('workspace-tabs').hidden"),false);
+  await pendingInputBlocked("Verified endpoint disappears");
+  workspaceStatus=200;await tap("[data-workspace-refresh]");
+  await eventually(()=>run("document.getElementById('state').textContent==='Live' && document.getElementById('state').dataset.inputReady==='true'"),"known endpoint refresh restores input");
   workspaceStatus=403;
   await eventually(()=>run("document.querySelector('[data-workspace-status]').textContent.includes('access denied') && document.querySelector('[data-workspace-refresh]').hidden"),"auth denied state");
   await pendingInputBlocked("Access denied");
@@ -665,6 +671,9 @@ try{
   await tap("#keyboard-toggle");
   const beforeSingle=dataFrames;assert.equal(await freshKey(),true);
   await eventually(async()=>dataFrames===beforeSingle+1,"single-session mock input still works");
+  workspaceStatus=200;await tap("#reconnect");
+  await eventually(()=>run("document.getElementById('state').textContent==='Live' && document.getElementById('state').dataset.inputReady==='true' && !document.getElementById('workspace-tabs').hidden"),"single-session reconnect re-probes and restores verified workspace tabs");
+  assert.equal(dataFrames,beforeSingle+1,"reconnect does not replay mock input");
   await call("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await eventually(()=>run("document.getElementById('state').textContent==='Offline' && document.getElementById('state').dataset.inputReady==='false'"),"disconnected mock terminal pauses input");
   assert.equal(await freshKey(),false);await inputFixture();await nap(150);
