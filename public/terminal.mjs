@@ -382,7 +382,13 @@ function sendFrame(socket, frame, hidden) {
   return "sent";
 }
 let privacyActive=false;
-const send = (type, data) => type==="0"&&privacyActive ? "concealed" : sendFrame(connection.socket, enc.encode(type + data), document.hidden);
+function workspaceInputVerified(){return !workspaceTabs||workspaceTabs.pasteScope()!==null;}
+const send = (type, data) => {
+  const socket=connection.socket;
+  if(type==="0"&&privacyActive)return "concealed";
+  if(type==="0"&&socket?.readyState===1&&!document.hidden&&!workspaceInputVerified())return "workspace";
+  return sendFrame(socket,enc.encode(type + data),document.hidden);
+};
 const geometrySync=createGeometrySync({send:geometry=>send("1",geometry),visible:()=>!document.hidden});
 const resize = () => {
   if(document.hidden)return;
@@ -553,7 +559,7 @@ function concealTerminal(){
   settingsDialog.close();
   privacyActive=true;clipboardRevision++;clipboardReading=false;pasteButton.removeAttribute("aria-busy");
   pasteVisibility++;keyboard.clearTransient();terminal.clearSelection();terminal.blur();
-  showSearchEntry(false);keyboard.setReady(false);pasteButton.disabled=true;copyButton.disabled=true;
+  showSearchEntry(false);syncInputReadiness();pasteButton.disabled=true;copyButton.disabled=true;
   privacyDialog.showModal();id("privacy-heading").focus({preventScroll:true});
 }
 id("privacy-conceal").addEventListener("click",concealTerminal);
@@ -562,7 +568,7 @@ id("privacy-reveal").addEventListener("click",()=>privacyDialog.close());
 privacyDialog.addEventListener("close",()=>{
   privacyActive=false;
   const ready=id("state").dataset.ready==="true";
-  keyboard.setReady(ready);pasteButton.disabled=!ready;copyButton.disabled=false;
+  syncInputReadiness();pasteButton.disabled=!ready;copyButton.disabled=false;
   settingsButton.focus({preventScroll:true});
 });
 id("scroll-clear-local").addEventListener("click",()=>{
@@ -1005,6 +1011,7 @@ function insertPaste(text) {
   try { terminal.paste(result.value); }
   finally { pasteAttempt = undefined; }
   if (attempt.outcome === "sent") return null;
+  if (attempt.outcome === "workspace") return "Workspace changed. Review the current target before inserting.";
   if (attempt.outcome === "busy") return "Connection is busy. Wait a moment, then tap Insert again.";
   if (attempt.outcome === "disconnected") return "Reconnect, then tap Insert again. Your text is kept here.";
   return "Paste did not reach the terminal. Tap Insert to try again.";
@@ -1106,7 +1113,7 @@ function showTransientNotice(message) {
 }
 function reportInput(outcome) {
   // Never include the user's input in the notice or retry it automatically.
-  if(outcome!=="sent"&&outcome!=="concealed")showTransientNotice(outcome==="busy"?"Connection busy. Input not sent.":"Disconnected. Input not sent.");
+  if(outcome!=="sent"&&outcome!=="concealed")showTransientNotice(outcome==="busy"?"Connection busy. Input not sent.":outcome==="workspace"?"Tab not verified. Input not sent.":"Disconnected. Input not sent.");
 }
 const keyboard = mountKeyboard(keys, data => reportInput(send("0", data)), {
   copy: copyFromTerminal,
@@ -1151,6 +1158,13 @@ function syncQuickSettings(focusKey=null,focusAction=null){
   }
 }
 keyboard.setQuickKeys(appearance.quickOrder,appearance.quickHidden);
+function syncInputReadiness(){
+  const state=id("state"),live=state.dataset.ready==="true",verified=workspaceInputVerified();
+  const enabled=live&&verified&&!privacyActive&&!document.hidden;
+  keyboard.setReady(enabled);state.dataset.inputReady=String(enabled);
+  if(live){state.textContent=verified?"Live":"Tab unverified";state.title=verified?"Terminal connected":"Input paused until the workspace is verified";}
+  else state.removeAttribute("title");
+}
 let reloadForAccess = false,rendererOverloaded=false;
 const diagnostics=createConnectionDiagnostics();
 function refreshDiagnostics() {
@@ -1224,7 +1238,7 @@ const connection = resilientConnection({
     id("state").textContent = ready ? "Live" : rendererOverloaded&&text==="Session closed"?"Render limit reached":text;
     id("state").dataset.ready = String(ready);
     id("state").dataset.offline = String(text === "Offline");
-    keyboard.setReady(ready&&!privacyActive);
+    syncInputReadiness();
     if(!ready)geometrySync.reset();
     pasteButton.disabled = !ready||privacyActive;
     if(pasteDialog.open)updatePasteContext();
@@ -1408,7 +1422,7 @@ terminal.onWriteParsed(()=>{
   const next=!!terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode;
   if(next!==observedPasteMode){observedPasteMode=next;updatePasteContext();}
 });
-document.addEventListener("osher-workspace-context-change",()=>{updatePasteContext();if(query.value)resetSearch();});
+document.addEventListener("osher-workspace-context-change",()=>{syncInputReadiness();updatePasteContext();if(query.value)resetSearch();});
 document.addEventListener("visibilitychange",updateScrollNotice);
 reconnectButton.addEventListener("click", () => {
   if (reloadForAccess) location.reload();
