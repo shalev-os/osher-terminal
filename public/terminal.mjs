@@ -1,4 +1,4 @@
-import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext, createGeometrySync, serializeTerminalPreferences, parseTerminalPreferences, compareTerminalPreferences } from "./connection.mjs";
+import { resilientConnection, mountKeyboard, backspaceRepeatIntervals, createConnectionDiagnostics, safeDiagnosticsText, createOrderedRenderer, quickKeyIds, normalizeQuickKeys, workspaceTabs, normalizeWorkspaceLabel, samePasteContext, createGeometrySync, serializeTerminalPreferences, parseTerminalPreferences, compareTerminalPreferences, normalizeLocalSearch, terminalConnectionGuidance } from "./connection.mjs";
 import { Terminal } from "/vendor/xterm.mjs";
 import { FitAddon } from "/vendor/addon-fit.mjs";
 import { SearchAddon } from "/vendor/addon-search.mjs";
@@ -381,7 +381,8 @@ function sendFrame(socket, frame, hidden) {
   try { socket.send(frame); } catch { return "disconnected"; }
   return "sent";
 }
-const send = (type, data) => sendFrame(connection.socket, enc.encode(type + data), document.hidden);
+let privacyActive=false;
+const send = (type, data) => type==="0"&&privacyActive ? "concealed" : sendFrame(connection.socket, enc.encode(type + data), document.hidden);
 const geometrySync=createGeometrySync({send:geometry=>send("1",geometry),visible:()=>!document.hidden});
 const resize = () => {
   if(document.hidden)return;
@@ -401,8 +402,8 @@ settingsDialog.innerHTML = `
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19 9 5l6 14M5.5 14h7M16 16h5m-2.5-2.5v5"/></svg><span><strong>Appearance</strong><small>Theme, typeface, and text size</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-theme">Appearance</label><select id="setting-theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div><div class="setting-row"><label for="setting-face">Terminal font</label><select id="setting-face"><option value="system">System Mono</option><option value="menlo">Menlo</option><option value="courier">Courier</option><option value="jetbrains">JetBrains Mono</option><option value="fira">Fira Code</option><option value="inconsolata">Inconsolata</option></select></div><div class="setting-row"><label for="setting-size">Terminal text size</label><output id="setting-size-label" for="setting-size"></output><input id="setting-size" type="range" min="10" max="25" step="1"></div></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5m8 0h6"/></svg><span><strong>Terminal</strong><small>Line spacing, cursor, and scrollback</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-spacing">Line spacing</label><select id="setting-spacing"><option value="1.15">Compact</option><option value="1.3">Standard</option><option value="1.5">Relaxed</option></select></div><div class="setting-row"><label for="setting-blink">Blinking cursor</label><input type="checkbox" id="setting-blink"></div><div class="setting-row"><label for="setting-cursor">Cursor shape</label><select id="setting-cursor"><option value="block">Block</option><option value="bar">Bar</option><option value="underline">Underline</option></select></div><div class="setting-row"><label for="setting-scrollback">Scrollback lines</label><select id="setting-scrollback" aria-describedby="scrollback-hint"><option value="500">500</option><option value="1500">1,500</option><option value="3000">3,000</option><option value="5000">5,000</option></select></div><small id="scrollback-hint">Reducing this limit discards the oldest lines from this browser’s terminal history.</small></div></details>
     <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2m2 4h1m3 0h1m3 0h1m-8 4h8"/></svg><span><strong>Keyboard</strong><small>Language, key labels, and repeat</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-keys">Keyboard text size</label><select id="setting-keys"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option></select></div><div class="setting-row"><label for="setting-language">Mobile keyboard language</label><select id="setting-language"><option value="en">English</option><option value="he">עברית</option></select></div><div class="setting-row"><label for="setting-repeat">Repeat Backspace on hold</label><input type="checkbox" id="setting-repeat"></div><div class="setting-row"><label for="setting-repeat-speed">Backspace repeat speed</label><select id="setting-repeat-speed"><option value="slow">Slow</option><option value="standard">Standard</option><option value="fast">Fast</option></select></div><div class="setting-row"><label for="setting-targets">Keyboard targets</label><select id="setting-targets"><option value="compact">Compact</option><option value="large">Large (scroll rows)</option></select></div><small>Large mode provides 44 px key targets. Swipe rows to reach all keys.</small><div class="quick-setting"><strong>Mobile quick keys</strong><small>Toggle or reorder fixed terminal keys on this device.</small><div id="quick-key-settings" role="group" aria-label="Mobile quick key order"></div></div></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19"/></svg><span><strong>Accessibility &amp; navigation</strong><small>Contrast, screen reader, and scrollback controls</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-reader">Screen reader support</label><input type="checkbox" id="setting-reader"></div><div class="setting-row"><label for="setting-contrast">Text contrast</label><select id="setting-contrast"><option value="1">Original colors</option><option value="4.5">Enhanced (4.5:1)</option><option value="7">High (7:1)</option></select></div><small>These options affect this browser only.</small><div class="operator-grid" role="group" aria-label="Local scrollback navigation"><button type="button" id="scroll-top">Top</button><button type="button" id="scroll-page-up">Page up</button><button type="button" id="scroll-page-down">Page down</button><button type="button" id="scroll-bottom">Latest</button></div><div class="quick-setting"><strong>Local workspace label</strong><small>For the verified active tab only; cleared when this page loses connection or is hidden.</small><label for="workspace-label">Label (24 characters)</label><input id="workspace-label" maxlength="24" autocomplete="off" spellcheck="false" autocorrect="off"><div class="operator-grid"><button type="button" id="workspace-label-apply">Apply label</button><button type="button" id="workspace-label-reset">Reset label</button></div><small id="workspace-label-note" role="status"></small></div></div></details>
-    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span><strong>Connection diagnostics</strong><small>Session state and geometry, without terminal contents</small></span></summary><div class="settings-fields"><small>Local snapshot only; no commands, output, address, tokens or account details.</small><textarea id="diagnostics-value" readonly rows="8" aria-label="Local connection diagnostics" spellcheck="false" autocorrect="off" autocomplete="off"></textarea><div class="operator-grid"><button type="button" id="diagnostics-refresh">Refresh</button><button type="button" id="diagnostics-copy">Copy diagnostics</button><button type="button" id="diagnostics-save">Save diagnostics</button></div><small id="diagnostics-note" role="status"></small></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19"/></svg><span><strong>Accessibility &amp; navigation</strong><small>Contrast, screen reader, and scrollback controls</small></span></summary><div class="settings-fields"><div class="setting-row"><label for="setting-reader">Screen reader support</label><input type="checkbox" id="setting-reader"></div><div class="setting-row"><label for="setting-contrast">Text contrast</label><select id="setting-contrast"><option value="1">Original colors</option><option value="4.5">Enhanced (4.5:1)</option><option value="7">High (7:1)</option></select></div><small>These options affect this browser only.</small><div class="operator-grid" role="group" aria-label="Local scrollback navigation"><button type="button" id="scroll-top">Top</button><button type="button" id="scroll-page-up">Page up</button><button type="button" id="scroll-page-down">Page down</button><button type="button" id="scroll-bottom">Latest</button></div><div class="operator-grid" role="group" aria-label="Local privacy controls"><button type="button" id="privacy-conceal" aria-label="Conceal screen">Conceal</button><button type="button" id="scroll-clear-local" aria-label="Clear local scrollback">Clear history</button></div><small>Conceal pauses terminal input and hides this page, but is not a lock. Clearing scrollback removes only this page’s earlier output, not remote history.</small><small id="local-session-note" role="status"></small><div class="quick-setting"><strong>Local workspace label</strong><small>For the verified active tab only; cleared when this page loses connection or is hidden.</small><label for="workspace-label">Label (24 characters)</label><input id="workspace-label" maxlength="24" autocomplete="off" spellcheck="false" autocorrect="off"><div class="operator-grid"><button type="button" id="workspace-label-apply">Apply label</button><button type="button" id="workspace-label-reset">Reset label</button></div><small id="workspace-label-note" role="status"></small></div></div></details>
+    <details class="settings-section" name="terminal-settings"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span><strong>Connection diagnostics</strong><small>Session state and geometry, without terminal contents</small></span></summary><div class="settings-fields"><small>Local snapshot only; no commands, output, address, tokens or account details. Time since output is not a heartbeat: an idle shell can stay silent while connected.</small><p id="diagnostics-guidance"></p><textarea id="diagnostics-value" readonly rows="8" aria-label="Local connection diagnostics" spellcheck="false" autocorrect="off" autocomplete="off"></textarea><div class="operator-grid"><button type="button" id="diagnostics-refresh">Refresh</button><button type="button" id="diagnostics-copy">Copy diagnostics</button><button type="button" id="diagnostics-save">Save diagnostics</button></div><small id="diagnostics-note" role="status"></small></div></details>
     <details class="settings-section" name="terminal-settings"><summary><span><strong>Preference profile</strong><small>Move settings between your devices</small></span></summary><div class="settings-fields"><small>Contains only UI preferences. No terminal text, commands, login details or workspace labels.</small><div class="operator-grid"><button type="button" id="preferences-show">Show current profile</button><button type="button" id="preferences-save">Save profile</button></div><label for="preferences-file">Open local profile</label><input id="preferences-file" type="file" accept=".json,application/json"><small>Only small preference files are read, without uploading.</small><label for="preferences-value">Preference JSON</label><textarea id="preferences-value" maxlength="8192" rows="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste preference JSON here"></textarea><div class="operator-grid"><button type="button" id="preferences-preview" aria-label="Preview preference changes">Preview</button><button type="button" id="preferences-apply" aria-label="Apply reviewed settings" disabled>Apply</button><button type="button" id="preferences-undo" hidden>Undo import</button><button type="button" id="preferences-clear" aria-label="Clear preference profile">Clear</button></div><output id="preferences-note" role="status" aria-live="polite"></output><ul id="preferences-diff" hidden></ul></div></details>
     <small id="font-note" role="status">Changes apply immediately and stay on this device.</small>
     <div class="settings-actions"><button type="button" id="settings-reset">Reset settings</button><button value="done">Done</button></div>
@@ -493,6 +494,8 @@ settingsButton.addEventListener("click",() => {
   settingsDialog.showModal();
   settingsButton.setAttribute("aria-expanded","true");
   settingsDialog.scrollTop = 0;refreshDiagnostics();refreshWorkspaceLabel();
+  id("scroll-clear-local").disabled=terminal.buffer.active.type!=="normal";
+  id("local-session-note").textContent="";
   id("settings-heading").focus({preventScroll:true});
 });
 id("settings-close").addEventListener("click",() => settingsDialog.close());
@@ -530,6 +533,39 @@ for(const [control,scroll] of [["scroll-top",()=>terminal.scrollToTop()],["scrol
     ["scroll-page-down",()=>terminal.scrollPages(1)],["scroll-bottom",()=>terminal.scrollToBottom()]]){
   id(control).addEventListener("click",()=>{settingsDialog.close();scroll();});
 }
+const privacyDialog=document.createElement("dialog");
+privacyDialog.id="privacy-dialog";
+privacyDialog.setAttribute("aria-labelledby","privacy-heading");
+privacyDialog.innerHTML='<h2 id="privacy-heading" tabindex="-1">Terminal concealed</h2><p>Display and input are paused locally. The server session may continue running.</p><p>This is a visual cover for this browser, not an authentication lock or data protection guarantee. Reloading may reveal the terminal.</p><button type="button" id="privacy-reveal">Reveal terminal</button>';
+document.querySelector("main").append(privacyDialog);
+function concealTerminal(){
+  if(privacyActive)return;
+  settingsDialog.close();
+  privacyActive=true;clipboardRevision++;clipboardReading=false;pasteButton.removeAttribute("aria-busy");
+  pasteVisibility++;keyboard.clearTransient();terminal.clearSelection();terminal.blur();
+  resetSearch();keyboard.setReady(false);pasteButton.disabled=true;copyButton.disabled=true;
+  privacyDialog.showModal();id("privacy-heading").focus({preventScroll:true});
+}
+id("privacy-conceal").addEventListener("click",concealTerminal);
+privacyDialog.addEventListener("cancel",event=>event.preventDefault());
+id("privacy-reveal").addEventListener("click",()=>privacyDialog.close());
+privacyDialog.addEventListener("close",()=>{
+  privacyActive=false;
+  const ready=id("state").dataset.ready==="true";
+  keyboard.setReady(ready);pasteButton.disabled=!ready;copyButton.disabled=false;
+  settingsButton.focus({preventScroll:true});
+});
+id("scroll-clear-local").addEventListener("click",()=>{
+  if(terminal.buffer.active.type!=="normal"){
+    id("local-session-note").textContent="Unavailable in the alternate-screen buffer.";return;
+  }
+  if(!window.confirm("Clear earlier output in this browser only? Server history is unchanged. This local action cannot be undone."))return;
+  if(terminal.buffer.active.type!=="normal"){
+    id("local-session-note").textContent="Terminal buffer changed. Review again.";return;
+  }
+  terminal.clear();resetSearch();updateScrollNotice();
+  id("local-session-note").textContent="Local scrollback cleared. Server history was not changed.";
+});
 let labelTarget=null;
 function refreshWorkspaceLabel(message=""){
   const snapshot=workspaceTabs?.labelSnapshot();
@@ -706,13 +742,13 @@ pasteButton.before(copyButton);
 const copyDialog = document.createElement("dialog");
 copyDialog.id = "copy-dialog";
 copyDialog.setAttribute("aria-labelledby","copy-heading");
-copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-visible">Visible text</button><button type="button" id="copy-clear">Clear draft</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-redact">Preview redaction</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-save">Save .txt</button><button type="button" id="copy-close">Done</button></div>';
+copyDialog.innerHTML = '<h2 id="copy-heading">Copy from terminal</h2><label for="copy-value">Select a passage or edit this copy</label><textarea id="copy-value" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea><output id="copy-count" class="text-count" aria-live="off"></output><p id="copy-note" role="status"></p><div class="paste-actions"><button type="button" id="copy-scrollback">Scrollback</button><button type="button" id="copy-visible">Visible text</button><button type="button" id="copy-clear">Clear draft</button><button type="button" id="copy-select-all">Select all</button><button type="button" id="copy-find">Find selected text</button><button type="button" id="copy-redact">Preview redaction</button><button type="button" id="copy-redact-undo" hidden>Undo redaction</button><button type="button" id="copy-confirm">Copy</button><button type="button" id="copy-save">Save .txt</button><button type="button" id="copy-close">Done</button></div>';
 document.querySelector("main").append(copyDialog);
 const copyValue = id("copy-value");
 const copyNote = id("copy-note");
 const copyConfirm = id("copy-confirm");
 const copySave = id("copy-save");
-let copyRevision=0, copyWriting=false, redactionUndo=null;
+let copyRevision=0, copyWriting=false, redactionUndo=null,copySearchTerm=null;
 function textStats(value) {
   return {lines:value ? value.split(/\r\n|\r|\n/).length : 0, bytes:enc.encode(value).byteLength};
 }
@@ -802,7 +838,7 @@ function chooseText(text, selectAll) {
   }
 }
 function copyFromTerminal() {
-  if(copyDialog.open || copyWriting)return;
+  if(privacyActive||copyDialog.open || copyWriting)return;
   const selected=terminal.getSelection();
   chooseText(selected || visibleTerminalText(),!!selected);
   if(selected)copyNote.textContent="Review selected terminal text. Nothing is copied until you choose Copy.";
@@ -822,6 +858,13 @@ id("copy-visible").addEventListener("click",()=>{
 id("copy-clear").addEventListener("click",()=>{
   copyValue.value="";copyRevision++;redactionUndo=null;updateCopyControls();copyValue.focus({preventScroll:true});
   copyNote.textContent="Local copy draft cleared. Terminal contents are unchanged.";
+});
+id("copy-find").addEventListener("click",()=>{
+  if(copyWriting||privacyActive)return;
+  const start=copyValue.selectionStart,end=copyValue.selectionEnd;
+  const value=start<end?normalizeLocalSearch(copyValue.value.slice(start,end)):null;
+  if(!value){copyNote.textContent="Select a single-line passage of 1–256 characters to search.";return;}
+  copySearchTerm=value;copyDialog.close();
 });
 id("copy-select-all").addEventListener("click",() => {
   copyValue.focus({preventScroll:true});
@@ -877,7 +920,10 @@ copyConfirm.addEventListener("click",async () => {
 id("copy-close").addEventListener("click",() => copyDialog.close());
 copyDialog.addEventListener("close",() => {
   copyRevision++;redactionUndo=null;copyValue.value="";copyNote.textContent="";updateCopyControls();
-  copyButton.focus({preventScroll:true});
+  if(copySearchTerm!==null){
+    const value=copySearchTerm;copySearchTerm=null;
+    query.value=value;runSearch();query.focus({preventScroll:true});
+  }else copyButton.focus({preventScroll:true});
 });
 const pasteDialog = document.createElement("dialog");
 pasteDialog.id = "paste-dialog";
@@ -954,7 +1000,7 @@ function insertPaste(text) {
   return "Paste did not reach the terminal. Tap Insert to try again.";
 }
 function reviewPaste(text = "", message = "Paste text here, then choose Insert.", target=currentPasteContext()) {
-  if (pasteDialog.open)return;
+  if (privacyActive||pasteDialog.open)return;
   clipboardRevision++;clipboardReading=false;pasteButton.removeAttribute("aria-busy");
   pasteTarget=target;
   pasteDialog.showModal();
@@ -967,7 +1013,7 @@ function reviewPaste(text = "", message = "Paste text here, then choose Insert."
 }
 let clipboardReading = false, clipboardRevision=0;
 async function readClipboard() {
-  if (pasteButton.disabled || pasteDialog.open) return;
+  if (privacyActive||pasteButton.disabled || pasteDialog.open) return;
   const target=currentPasteContext();
   if(clipboardReading){
     // A second explicit tap can recover from an unresolved browser permission
@@ -1007,11 +1053,12 @@ id("paste-clear").addEventListener("click",()=>{
 const terminalScreen=id("screen");
 terminalScreen.addEventListener("paste",event=>{
   event.preventDefault();event.stopImmediatePropagation();
-  if(!pasteDialog.open)reviewPaste(event.clipboardData?.getData("text/plain") || "", "Review pasted text before inserting.");
+  if(!privacyActive&&!pasteDialog.open)reviewPaste(event.clipboardData?.getData("text/plain") || "", "Review pasted text before inserting.");
 }, true);
 terminalScreen.addEventListener("dragover",event=>event.preventDefault());
 terminalScreen.addEventListener("drop",event=>{
   event.preventDefault();event.stopImmediatePropagation();
+  if(privacyActive)return;
   if(event.dataTransfer?.files?.length){if(!pasteDialog.open)reviewPaste("", "File drops cannot be uploaded through terminal paste.");return;}
   const text=event.dataTransfer?.getData("text/plain");
   if(text&&!pasteDialog.open)reviewPaste(text,"Review dropped text before inserting.");
@@ -1025,7 +1072,7 @@ id("paste-insert").addEventListener("click", () => {
 pasteDialog.addEventListener("close", () => {
   pasteTarget=null;
   pasteValue.value="";pasteNote.textContent="";updatePasteControls();
-  if(!pasteButton.disabled)pasteButton.focus({preventScroll:true});
+  if(!pasteButton.disabled && (document.activeElement===document.body || pasteDialog.contains(document.activeElement) || document.activeElement===pasteButton))pasteButton.focus({preventScroll:true});
 });
 const keys = id("keys");
 const keyboardToggle = id("keyboard-toggle");
@@ -1049,7 +1096,7 @@ function showTransientNotice(message) {
 }
 function reportInput(outcome) {
   // Never include the user's input in the notice or retry it automatically.
-  if(outcome!=="sent")showTransientNotice(outcome==="busy"?"Connection busy. Input not sent.":"Disconnected. Input not sent.");
+  if(outcome!=="sent"&&outcome!=="concealed")showTransientNotice(outcome==="busy"?"Connection busy. Input not sent.":"Disconnected. Input not sent.");
 }
 const keyboard = mountKeyboard(keys, data => reportInput(send("0", data)), {
   copy: copyFromTerminal,
@@ -1097,9 +1144,11 @@ keyboard.setQuickKeys(appearance.quickOrder,appearance.quickHidden);
 let reloadForAccess = false,rendererOverloaded=false;
 const diagnostics=createConnectionDiagnostics();
 function refreshDiagnostics() {
-  const value=safeDiagnosticsText(diagnostics.snapshot(),{
+  const snapshot=diagnostics.snapshot(),tabsFresh=id("workspace-tabs").dataset.fresh==="true";
+  id("diagnostics-guidance").textContent=terminalConnectionGuidance(snapshot.phase,navigator.onLine,tabsFresh);
+  const value=safeDiagnosticsText(snapshot,{
     online:navigator.onLine,rows:terminal.rows,columns:terminal.cols,theme:resolvedTheme(appearance.theme),
-    tabsFresh:id("workspace-tabs").dataset.fresh==="true",renderQueue:renderer.stats,geometryPending:geometrySync.pending,
+    tabsFresh,renderQueue:renderer.stats,geometryPending:geometrySync.pending,
   });
   id("diagnostics-value").value=value;id("diagnostics-note").textContent="";
   return value;
@@ -1145,7 +1194,7 @@ function showRetryCountdown(delay){
 const renderer=createOrderedRenderer({
   write:(bytes,done)=>terminal.write(bytes,done),
   reset(){
-    terminal.reset();clearSearchResult();showSearchPanel(!!query.value);resize();
+    terminal.reset();resetSearch();resize();
   },
   overflow(){
     // Browser WebSocket has no read-backpressure API. Stop the transport
@@ -1165,9 +1214,9 @@ const connection = resilientConnection({
     id("state").textContent = ready ? "Live" : rendererOverloaded&&text==="Session closed"?"Render limit reached":text;
     id("state").dataset.ready = String(ready);
     id("state").dataset.offline = String(text === "Offline");
-    keyboard.setReady(ready);
+    keyboard.setReady(ready&&!privacyActive);
     if(!ready)geometrySync.reset();
-    pasteButton.disabled = !ready;
+    pasteButton.disabled = !ready||privacyActive;
     if(pasteDialog.open)updatePasteContext();
     reloadForAccess = reload;
     const label = reload ? "Reload page to reconnect to terminal" : "Reconnect terminal";
@@ -1192,7 +1241,7 @@ const connection = resilientConnection({
       if (!(event.data instanceof ArrayBuffer)) return;
       const frame = new Uint8Array(event.data);
       if (frame.length < 2 || frame[0] !== 48 || !callbacks.received()) return; // Only actual ttyd output; never render server HTML.
-      renderer.enqueue(frame.subarray(1));
+      diagnostics.output();renderer.enqueue(frame.subarray(1));
     });
     return socket;
   },
@@ -1333,7 +1382,7 @@ terminal.onWriteParsed(()=>{
   const next=!!terminal.modes.bracketedPasteMode && !terminal.options.ignoreBracketedPasteMode;
   if(next!==observedPasteMode){observedPasteMode=next;updatePasteContext();}
 });
-document.addEventListener("osher-workspace-context-change",updatePasteContext);
+document.addEventListener("osher-workspace-context-change",()=>{updatePasteContext();if(query.value)resetSearch();});
 document.addEventListener("visibilitychange",updateScrollNotice);
 reconnectButton.addEventListener("click", () => {
   if (reloadForAccess) location.reload();

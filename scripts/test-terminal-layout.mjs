@@ -413,6 +413,22 @@ try{
   assert.equal(await run("document.getElementById('keys').dataset.targets"),"large");
   await run(`(()=>{const f=document.getElementById("setting-targets");f.value="compact";f.dispatchEvent(new Event("change",{bubbles:true}));})()`);
   await tap("#settings-close");await drawerClosed();
+  await tap("#settings-button");await waitForDrawer();
+  await run("document.querySelector('#settings-dialog details:nth-of-type(4)').open=true");
+  await tap("#privacy-conceal");
+  await eventually(()=>run("document.getElementById('privacy-dialog').open && document.getElementById('copy-button').disabled && document.getElementById('paste-button').disabled"),"privacy veil gates local clipboard input");
+  const cover=await run(`(()=>{const d=document.getElementById("privacy-dialog"),surface=document.getElementById("screen");
+    const synthetic=new Event("paste",{bubbles:true,cancelable:true});
+    Object.defineProperty(synthetic,"clipboardData",{value:{getData:()=> "fixture"}});
+    surface.dispatchEvent(synthetic);
+    return {blocked:synthetic.defaultPrevented,review:document.getElementById("paste-dialog").open,
+       allDisabled:[...document.querySelectorAll("#keys .key-row button")].every(b=>b.disabled),backdrop:getComputedStyle(d,"::backdrop").backgroundColor};
+  })()`);
+  assert(cover.blocked&&!cover.review&&cover.allDisabled&&cover.backdrop==="rgb(17, 24, 39)",JSON.stringify(cover));
+  await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  assert.equal(await run("document.getElementById('privacy-dialog').open"),true);
+  await tap("#privacy-reveal");
+  await eventually(()=>run("!document.getElementById('privacy-dialog').open && !document.getElementById('paste-button').disabled && document.activeElement.id==='settings-button'"),"explicit reveal restores local gates");
   await tap("#keyboard-toggle");
   assert.equal(await run("document.querySelectorAll('#keys .mobile-navigation .key-row:nth-child(2) button').length"),5);
   assert.equal(await run("document.documentElement.scrollWidth<=innerWidth"),true);
@@ -438,7 +454,9 @@ try{
     document.getElementById("copy-clear").click();const cleared=d.value===""&&document.getElementById("copy-confirm").disabled;
     document.getElementById("copy-visible").click();return {cleared,restored:d.value,focused:document.activeElement===d};})()`);
   assert(visibleDraft.cleared&&visibleDraft.restored.includes("Mock session"));
-  await tap("#copy-close");
+  await run(`(()=>{const t=document.getElementById("copy-value");t.value="Mock session";t.dispatchEvent(new Event("input",{bubbles:true}));t.select();document.getElementById("copy-find").click();})()`);
+  await eventually(()=>run("!document.getElementById('copy-dialog').open && document.getElementById('query').value==='Mock session' && document.getElementById('search-match').textContent.length>0"),"selected text searches locally");
+  await tap("#search-clear");
   const paste = await run(`(()=>{
     const screen=document.getElementById('screen');
     const ev=new Event('paste',{bubbles:true,cancelable:true});
@@ -577,9 +595,13 @@ try{
   console.log("BUTTON_AUDIT_COUNTS",JSON.stringify(counts));
   console.log("BUTTON_AUDIT_ISSUES",JSON.stringify([...issues.entries()]));
   assert.equal(issues.size,0,"Non-character control audit must have no reported defects");
-  assert.equal(groupMeasurements.length,96,"All footer and clustered operator groups measured, including the profile groups");
+  assert.equal(groupMeasurements.length,104,"All footer and clustered operator groups measured, including the profile groups");
   console.log("COMPACT_GROUP_AUDIT",JSON.stringify(groupMeasurements));
 
+  await tap("#settings-button");await waitForDrawer();
+  await run("document.querySelector('#settings-dialog details:nth-of-type(4)').open=true");
+  await tap("#scroll-clear-local");
+  await eventually(()=>run("document.getElementById('local-session-note').textContent.includes('Server history was not changed')"),"confirmed local scrollback clear");
   assert.deepEqual(sheetRequests,[]);
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
     "close/add",layout.close.width+"×"+layout.close.height,layout.add.width+"×"+layout.add.height,
