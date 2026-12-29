@@ -22,7 +22,7 @@ function fixture({ buffer = 0, hidden = false, state = 1, disabled = false, thro
   let dataHandler, insert, closes = 0;
   const frames = [];
   const context = {
-    TextEncoder, createGeometrySync, document: { hidden }, pasteButton: { disabled }, reportInput() {}, pasteTargetMessage:()=>"",
+    TextEncoder, createGeometrySync, workspaceTabs:null, document: { hidden }, pasteButton: { disabled }, reportInput() {}, pasteTargetMessage:()=>"",
     pasteValue: { value: "printf hello" }, pasteNote: { textContent: "" },
     pasteDialog: { close() { closes++; } }, updatePasteContext() {},
     id: () => ({ addEventListener(_type, callback) { insert = callback; } }),
@@ -428,8 +428,24 @@ test("second paste tap abandons stalled clipboard read without later replacing d
 
 test("concealment prevents terminal data frames but not local geometry synchronization",()=>{
  const frames=[],socket={readyState:1,bufferedAmount:0,send:bytes=>frames.push(new TextDecoder().decode(bytes))};
- const ctx={connection:{socket},enc:new TextEncoder(),document:{hidden:false}};
+ const ctx={connection:{socket},workspaceTabs:{pasteScope:()=>"verified"},enc:new TextEncoder(),document:{hidden:false}};
  const api=runInNewContext(between("let privacyActive=false;", "const geometrySync=")+"\n({send,conceal(){privacyActive=true;}})",{...ctx,sendFrame:(wire,data,hidden)=>{if(hidden||wire.readyState!==1)return "stopped";wire.send(data);return "sent";}});
  api.conceal();assert.equal(api.send("0","synthetic"),"concealed");assert.deepEqual(frames,[]);
  api.send("1",'{"columns":80,"rows":24}');assert.deepEqual(frames,['1{"columns":80,"rows":24}']);
+});
+
+
+test("raw terminal data requires the observed workspace without replay; geometry and single fallback stay available",()=>{
+ const frames=[],socket={readyState:1,bufferedAmount:0,send:bytes=>frames.push(new TextDecoder().decode(bytes))};
+ let scope=null;
+ const ctx={connection:{socket},workspaceTabs:{pasteScope:()=>scope},enc:new TextEncoder(),document:{hidden:false}};
+ const api=runInNewContext(between("let privacyActive=false;", "const geometrySync=")+"\nsend",{...ctx,sendFrame:(wire,data,hidden)=>{if(hidden||wire?.readyState!==1)return "disconnected";wire.send(data);return "sent";}});
+ assert.equal(api("0","stale"),"workspace");
+ api("1",'{"columns":80,"rows":24}');assert.deepEqual(frames,['1{"columns":80,"rows":24}']);
+ scope="verified:1";assert.equal(api("0","fresh"),"sent");
+ scope=null;assert.equal(api("0","switch"),"workspace");assert.equal(api("0","close"),"workspace");
+ scope="single:2";assert.equal(api("0","single"),"sent");
+ ctx.connection.socket=undefined;assert.equal(api("0","offline"),"disconnected");
+ ctx.connection.socket=socket;ctx.document.hidden=true;assert.equal(api("0","hidden"),"disconnected");
+ assert.deepEqual(frames,['1{"columns":80,"rows":24}',"0fresh","0single"]);
 });

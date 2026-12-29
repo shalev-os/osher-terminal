@@ -56,11 +56,14 @@ try{
     if(result.exceptionDetails) throw new Error(result.exceptionDetails.text);
     return result.result.value;
   }
-  let tabs=[{id:"@1",index:0,active:true},{id:"@2",index:1,active:false}],workspaceStatus=200,workspaceReads=0;
+  let tabs=[{id:"@1",index:0,active:true},{id:"@2",index:1,active:false}],workspaceStatus=200,workspaceReads=0,dataFrames=0,holdMutations=false;
   function event(message){
     const {method,params}=message;
     if(method==="Network.requestWillBeSent" && (params.type==="Stylesheet"||/\.css(?:\?|$)/.test(params.request.url))) {
       sheetRequests.push(params.request.url);
+    }
+    if(method==="Network.webSocketFrameSent" && params.response.opcode===2){
+      if(Buffer.from(params.response.payloadData,"base64")[0]===48)dataFrames++;
     }
     if(method==="Page.javascriptDialogOpening"){
       void call("Page.handleJavaScriptDialog",{accept:true}).catch(console.error);
@@ -78,11 +81,13 @@ try{
       else if(path==="/workspace-tabs/close") tabs=tabs.filter(item=>item.id!==target);
       else responseCode=404;
     }
-    void call("Fetch.fulfillRequest",{
+    const response={
       requestId:params.requestId,responseCode,
       responseHeaders:[{name:"Content-Type",value:"application/json"},{name:"Cache-Control",value:"no-store"}],
       body:Buffer.from(JSON.stringify({tabs,atLimit:false})).toString("base64")
-    }).catch(console.error);
+    };
+    const fulfill=()=>void call("Fetch.fulfillRequest",response).catch(console.error);
+    if(requestMethod==="POST"&&holdMutations)setTimeout(fulfill,650);else fulfill();
   }
   socket.addEventListener("message",entry=>{
     const message=JSON.parse(entry.data);
@@ -245,23 +250,45 @@ try{
   await tap("#settings-reset");
   assert.equal(await run("document.getElementById('setting-repeat-speed').value"),"standard");
   assert.equal(await run("document.getElementById('keys').dataset.language"),"en");
-  await tap("#settings-dialog button[value=done]");
+  await tap("#settings-dialog button[value=done]");await drawerClosed();
+  const inputFixture=async()=> {
+    await run("document.querySelector('.xterm-helper-textarea').focus()");
+    await call("Input.dispatchKeyEvent",{type:"keyDown",key:"x",code:"KeyX",text:"x",unmodifiedText:"x",windowsVirtualKeyCode:88});
+    await call("Input.dispatchKeyEvent",{type:"keyUp",key:"x",code:"KeyX",windowsVirtualKeyCode:88});
+  };
+  await tap("#keyboard-toggle");
+  const freshKey=()=>run("(()=>{const key=[...document.querySelectorAll('#keys .mobile-letters button')].find(b=>b.textContent==='x');if(!key||key.disabled)return false;key.click();return true;})()");
+  const beforeFresh=dataFrames;assert.equal(await freshKey(),true);
+  await eventually(async()=>dataFrames===beforeFresh+1,"fresh verified workspace emits one mock data frame");
+  holdMutations=true;
+  const pendingInputBlocked=async(label)=>{
+    await eventually(()=>run("document.getElementById('state').textContent==='Tab unverified' && document.getElementById('state').dataset.inputReady==='false'"),label+" pauses raw input");
+    const before=dataFrames;assert.equal(await freshKey(),false,label+" disables on-screen input");await inputFixture();await nap(100);
+    assert.equal(dataFrames,before,label+" does not send or queue data frames");
+  };
   await tap("[data-workspace-add]");
+  await pendingInputBlocked("New workspace");
   await eventually(()=>run("document.querySelector('[data-workspace-id=\"@3\"][aria-pressed=\"true\"]')!==null"),"new tab selected");
   await tap('[data-workspace-id="@1"]:not([data-workspace-close])');
+  await pendingInputBlocked("Switch workspace");
   await eventually(()=>run("document.querySelector('[data-workspace-id=\"@1\"][aria-pressed=\"true\"]')!==null"),"existing tab selected");
   await tap('[data-workspace-id="@3"][data-workspace-close]');
+  await pendingInputBlocked("Close workspace");
   await eventually(()=>run("document.querySelectorAll('#workspace-tabs .workspace-tab').length===2"),"third tab closed after confirmation");
   assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"]);
+  holdMutations=false;assert.equal(dataFrames,beforeFresh+1,"no previously blocked input is replayed");
+  await tap("#keyboard-toggle");
   // Auth denial must stop polling, not broaden or bypass authorization.
   workspaceStatus=503;
   await eventually(()=>run("document.querySelector('#workspace-tabs').dataset.fresh==='false' && !document.querySelector('[data-workspace-refresh]').hidden"),"read-only refresh after workspace failure");
   assert.equal(await run("document.querySelector('[data-workspace-add]').getAttribute('aria-disabled')"),"true");
+  await pendingInputBlocked("Stale workspace");
   workspaceStatus=200;
   await tap("[data-workspace-refresh]");
   await eventually(()=>run("document.querySelector('#workspace-tabs').dataset.fresh==='true' && document.querySelector('[data-workspace-refresh]').hidden"),"manual read-only refresh recovery");
   workspaceStatus=403;
   await eventually(()=>run("document.querySelector('[data-workspace-status]').textContent.includes('access denied') && document.querySelector('[data-workspace-refresh]').hidden"),"auth denied state");
+  await pendingInputBlocked("Access denied");
   const readsAtDenial=workspaceReads;
   await nap(5100);
   assert.equal(workspaceReads,readsAtDenial,"authorization failure stops polling");
@@ -628,7 +655,23 @@ try{
   await run("document.querySelector('#settings-dialog details:nth-of-type(4)').open=true");
   await tap("#scroll-clear-local");
   await eventually(()=>run("document.getElementById('local-session-note').textContent.includes('Server history was not changed')"),"confirmed local scrollback clear");
+  // Explicit single-session fallback remains usable, while a disconnected page
+  // produces no data frame. These are mock socket counters only.
+  workspaceStatus=404;
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,screenWidth:390,screenHeight:844,deviceScaleFactor:3,mobile:true});
+  await call("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  await call("Page.reload");
+  await eventually(()=>run("document.getElementById('state').textContent==='Live' && document.getElementById('state').dataset.inputReady==='true' && document.getElementById('workspace-tabs').hidden"),"explicit single-session fallback enables input");
+  await tap("#keyboard-toggle");
+  const beforeSingle=dataFrames;assert.equal(await freshKey(),true);
+  await eventually(async()=>dataFrames===beforeSingle+1,"single-session mock input still works");
+  await call("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await eventually(()=>run("document.getElementById('state').textContent==='Offline' && document.getElementById('state').dataset.inputReady==='false'"),"disconnected mock terminal pauses input");
+  assert.equal(await freshKey(),false);await inputFixture();await nap(150);
+  assert.equal(dataFrames,beforeSingle+1,"disconnected input is not queued");
+  assert.deepEqual(mutations,["/workspace-tabs/new","/workspace-tabs/select","/workspace-tabs/close"],"fallback does not mutate workspace");
   assert.deepEqual(sheetRequests,[]);
+  console.log("Workspace-gated mock input passed: verified, pending create/switch/close, stale, access denied, single fallback, and disconnected.");
   console.log("390px touch view with CSS routes blocked: row",layout.bar.height+"px, pill",layout.pill,
     "close/add",layout.close.width+"×"+layout.close.height,layout.add.width+"×"+layout.add.height,
     "screen",layout.screenWidth+"×"+layout.screenHeight+"; create/select/confirmed-close worked.");

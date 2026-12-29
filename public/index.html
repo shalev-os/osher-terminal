@@ -1190,6 +1190,9 @@ main {
 
 #settings-dialog .advanced-settings{display:grid;gap:.35rem;padding:0 .45rem .45rem}
 #settings-dialog .advanced-settings .settings-section{background:var(--panel)}
+
+#state[data-ready="true"][data-input-ready="false"]{color:#80520c}
+:root[data-theme="dark"] #state[data-ready="true"][data-input-ready="false"]{color:#f2ca76}
 </style><style>
   .terminal-window:has(#workspace-tabs:not([hidden])){--workspace-track-height:30px;--workspace-pill-height:24px;grid-template-rows:var(--workspace-track-height) auto minmax(0,1fr)}
   .terminal-window-bar:has(#workspace-tabs:not([hidden])){display:flex;align-items:center;min-width:0;gap:4px;box-shadow:none}

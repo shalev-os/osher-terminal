@@ -901,3 +901,6 @@ main {
 
 #settings-dialog .advanced-settings{display:grid;gap:.35rem;padding:0 .45rem .45rem}
 #settings-dialog .advanced-settings .settings-section{background:var(--panel)}
+
+#state[data-ready="true"][data-input-ready="false"]{color:#80520c}
+:root[data-theme="dark"] #state[data-ready="true"][data-input-ready="false"]{color:#f2ca76}
